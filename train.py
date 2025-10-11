@@ -1,0 +1,348 @@
+"""
+Main training script for AI 2048 game
+Orchestrates genetic algorithm training with comprehensive data logging.
+"""
+
+import os
+import sys
+import argparse
+import time
+from typing import Dict, List, Optional
+from config import GA_CONFIG, TRAINING_CONFIG, GAME_CONFIG, print_config
+from genetic_algorithm import GeneticTrainer
+from game2048 import Game2048
+from utils import (
+    save_generation_data, create_experiment_folder,
+    save_training_metrics, get_timestamp
+)
+
+
+class TrainingManager:
+    """
+    Manages the complete training process with logging and checkpointing.
+
+    TODO: Add early stopping based on convergence criteria
+    TODO: Implement checkpointing for resuming training
+    TODO: Add real-time monitoring of training progress
+    TODO: Implement parallel evaluation for faster training
+    """
+
+    def __init__(self, experiment_name: str = None, config_overrides: Dict = None):
+        """
+        Initialize training manager.
+
+        Args:
+            experiment_name: Name for this training experiment
+            config_overrides: Dictionary to override default config values
+        """
+        self.experiment_name = experiment_name or f"training_{get_timestamp()}"
+        self.experiment_dir = None
+        self.start_time = None
+
+        # Apply config overrides if provided
+        if config_overrides:
+            self._apply_config_overrides(config_overrides)
+
+        # Initialize trainer
+        self.trainer = GeneticTrainer()
+
+        # Training history
+        self.training_history = []
+        self.best_games_history = []
+
+    def _apply_config_overrides(self, overrides: Dict):
+        """Apply configuration overrides."""
+        for config_name, updates in overrides.items():
+            if config_name == 'ga_config':
+                GA_CONFIG.update(updates)
+            elif config_name == 'training_config':
+                TRAINING_CONFIG.update(updates)
+            elif config_name == 'game_config':
+                GAME_CONFIG.update(updates)
+
+    def setup_experiment(self):
+        """Set up experiment directory and initial configuration."""
+        print("Setting up training experiment...")
+
+        # Create experiment folder
+        self.experiment_dir = create_experiment_folder(self.experiment_name)
+
+        # Print configuration
+        print_config()
+
+        # Save initial configuration
+        config_summary = {
+            'experiment_name': self.experiment_name,
+            'start_time': get_timestamp(),
+            'board_size': GAME_CONFIG['board_size'],
+            'population_size': GA_CONFIG['population_size'],
+            'generations': GA_CONFIG['generations'],
+            'games_per_agent': GA_CONFIG['games_per_agent'],
+            'reward_type': GA_CONFIG.get('reward_type', 'score')
+        }
+
+        print(f"\nExperiment Configuration:")
+        for key, value in config_summary.items():
+            print(f"  {key}: {value}")
+
+        print(f"\nExperiment directory: {self.experiment_dir}")
+        print("=" * 50)
+
+    def collect_best_games(self, generation: int, num_games: int = 5) -> List[Dict]:
+        """
+        Collect best games from the best model in current generation.
+
+        Args:
+            generation: Current generation number
+            num_games: Number of games to collect
+
+        Returns:
+            List of game data dictionaries
+        """
+        best_model, _ = self.trainer.get_best_model()
+        games_data = []
+
+        print(f"Collecting {num_games} games from best model in generation {generation}...")
+
+        for game_num in range(num_games):
+            game = Game2048()
+            state = game.reset()
+            game_over = False
+            moves = 0
+
+            game_states = []
+            move_history = []
+
+            while not game_over and moves < GA_CONFIG['max_moves_per_game']:
+                # Store current state
+                game_states.append({
+                    'board': game.board.copy().tolist(),
+                    'score': game.score,
+                    'max_tile': game.max_tile,
+                    'move_count': game.move_count
+                })
+
+                # Get valid moves
+                valid_moves = game.get_valid_moves()
+                if not valid_moves:
+                    break
+
+                # Get model prediction
+                action_probs = best_model.predict(state)
+
+                # Choose action
+                if len(valid_moves) < 4:
+                    valid_probs = [action_probs[i] for i in valid_moves]
+                    valid_probs = [p / sum(valid_probs) for p in valid_probs]  # Renormalize
+                    import numpy as np
+                    action_idx = np.random.choice(len(valid_moves), p=valid_probs)
+                    action = valid_moves[action_idx]
+                else:
+                    action = np.random.choice(4, p=action_probs)
+
+                # Execute move
+                state, reward, game_over, info = game.step(action)
+                move_history.append({
+                    'action': action,
+                    'reward': reward,
+                    'info': info
+                })
+                moves += 1
+
+            # Store final game state
+            final_stats = game.get_game_stats()
+
+            games_data.append({
+                'generation': generation,
+                'game_number': game_num,
+                'final_stats': final_stats,
+                'game_states': game_states,
+                'move_history': move_history,
+                'total_moves': moves
+            })
+
+        return games_data
+
+    def save_checkpoint(self, generation: int):
+        """Save training checkpoint."""
+        if not self.experiment_dir:
+            return
+
+        # Get best model and games
+        best_model, best_metrics = self.trainer.get_best_model()
+        best_games = self.collect_best_games(generation, 3)
+
+        # Save generation data
+        save_generation_data(
+            generation=generation,
+            best_model=best_model,
+            best_games=best_games,
+            metrics=self.trainer.training_stats,
+            save_dir=self.experiment_dir
+        )
+
+        # Store in history
+        self.training_history.append({
+            'generation': generation,
+            'best_metrics': best_metrics,
+            'timestamp': get_timestamp()
+        })
+
+        self.best_games_history.extend(best_games)
+
+    def train(self, num_generations: int = None):
+        """
+        Main training loop.
+
+        Args:
+            num_generations: Number of generations to train (defaults to config)
+        """
+        num_generations = num_generations or GA_CONFIG['generations']
+
+        print(f"Starting training for {num_generations} generations...")
+        self.start_time = time.time()
+
+        # Training loop
+        for generation in range(num_generations):
+            print(f"\n{'='*60}")
+            print(f"GENERATION {generation + 1}/{num_generations}")
+            print(f"{'='*60}")
+
+            # Evaluate current population
+            fitness_results = self.trainer.evaluate_population()
+
+            # Print generation summary
+            self.trainer.print_generation_summary()
+
+            # Save checkpoint if needed
+            if (generation + 1) % TRAINING_CONFIG['save_interval'] == 0:
+                print(f"\nSaving checkpoint for generation {generation + 1}...")
+                self.save_checkpoint(generation + 1)
+
+            # Check early stopping
+            if self._check_early_stopping():
+                print("\nEarly stopping triggered!")
+                break
+
+            # Evolve to next generation (except for last generation)
+            if generation < num_generations - 1:
+                self.trainer.evolve_generation()
+
+        # Final checkpoint
+        print(f"\nSaving final checkpoint...")
+        self.save_checkpoint(self.trainer.generation)
+
+        # Training summary
+        self._print_training_summary()
+
+    def _check_early_stopping(self) -> bool:
+        """Check if early stopping criteria are met."""
+        if not TRAINING_CONFIG['early_stopping']['enabled']:
+            return False
+
+        patience = TRAINING_CONFIG['early_stopping']['patience']
+        min_improvement = TRAINING_CONFIG['early_stopping']['min_improvement']
+
+        if len(self.trainer.best_fitness_history) < patience:
+            return False
+
+        # Check if best fitness has improved significantly in last 'patience' generations
+        recent_best = max(self.trainer.best_fitness_history[-patience:])
+        older_best = max(self.trainer.best_fitness_history[:-patience]) if len(self.trainer.best_fitness_history) > patience else 0
+
+        return (recent_best - older_best) < min_improvement
+
+    def _print_training_summary(self):
+        """Print comprehensive training summary."""
+        if not self.trainer.training_stats['best_fitness']:
+            print("No training data available.")
+            return
+
+        training_time = time.time() - self.start_time if self.start_time else 0
+
+        print(f"\n{'='*60}")
+        print("TRAINING SUMMARY")
+        print(f"{'='*60}")
+        print(f"Total training time: {training_time:.1f} seconds ({training_time/60:.1f} minutes)")
+        print(f"Generations completed: {len(self.trainer.training_stats['generation'])}")
+        print(f"Total evaluations: {len(self.trainer.training_stats['generation']) * GA_CONFIG['population_size']}")
+
+        # Best performance
+        best_fitness = max(self.trainer.training_stats['best_fitness'])
+        best_score = max(self.trainer.training_stats['best_score'])
+        best_max_tile = max(self.trainer.training_stats['best_max_tile'])
+
+        print(f"\nBest Performance:")
+        print(f"  Best Fitness: {best_fitness:.2f}")
+        print(f"  Best Score: {best_score:.1f}")
+        print(f"  Best Max Tile: {best_max_tile}")
+
+        # Final generation stats
+        final_gen = self.trainer.training_stats['generation'][-1]
+        final_best = self.trainer.training_stats['best_fitness'][-1]
+        final_avg = self.trainer.training_stats['avg_fitness'][-1]
+
+        print(f"\nFinal Generation ({final_gen}):")
+        print(f"  Best Fitness: {final_best:.2f}")
+        print(f"  Average Fitness: {final_avg:.2f}")
+        print(f"  Population Diversity: {self.trainer.training_stats['population_diversity'][-1]:.2f}")
+
+        print(f"\nExperiment data saved to: {self.experiment_dir}")
+        print(f"{'='*60}")
+
+
+def main():
+    """Main function for training script."""
+    parser = argparse.ArgumentParser(description='Train AI 2048 with Genetic Algorithm')
+
+    parser.add_argument('--experiment', type=str, help='Experiment name')
+    parser.add_argument('--generations', type=int, help='Number of generations to train')
+    parser.add_argument('--population', type=int, help='Population size')
+    parser.add_argument('--games-per-agent', type=int, help='Games per agent for evaluation')
+    parser.add_argument('--board-size', type=int, help='Board size (n×n)')
+    parser.add_argument('--mutation-rate', type=float, help='Mutation rate')
+    parser.add_argument('--reward-type', type=str, choices=['score', 'combine', 'survival'],
+                       help='Reward function type')
+
+    args = parser.parse_args()
+
+    # Prepare config overrides
+    config_overrides = {}
+
+    if args.generations:
+        config_overrides.setdefault('ga_config', {})['generations'] = args.generations
+    if args.population:
+        config_overrides.setdefault('ga_config', {})['population_size'] = args.population
+    if args.games_per_agent:
+        config_overrides.setdefault('ga_config', {})['games_per_agent'] = args.games_per_agent
+    if args.board_size:
+        config_overrides.setdefault('game_config', {})['board_size'] = args.board_size
+    if args.mutation_rate:
+        config_overrides.setdefault('ga_config', {})['mutation_rate'] = args.mutation_rate
+    if args.reward_type:
+        config_overrides.setdefault('ga_config', {})['reward_type'] = args.reward_type
+
+    # Create and run training
+    trainer_manager = TrainingManager(
+        experiment_name=args.experiment,
+        config_overrides=config_overrides if config_overrides else None
+    )
+
+    try:
+        trainer_manager.setup_experiment()
+        trainer_manager.train(args.generations)
+    except KeyboardInterrupt:
+        print("\nTraining interrupted by user.")
+        print("Saving current progress...")
+        if trainer_manager.trainer.generation > 0:
+            trainer_manager.save_checkpoint(trainer_manager.trainer.generation)
+    except Exception as e:
+        print(f"\nTraining failed with error: {e}")
+        import traceback
+        traceback.print_exc()
+    finally:
+        print("Training session ended.")
+
+
+if __name__ == "__main__":
+    main()
