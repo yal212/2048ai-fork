@@ -761,3 +761,4 @@ class LookAheadManager:
 3. **Symmetry cache memory**: Can consume too much memory
 4. **Look-ahead too deep**: Can be computationally expensive
 5. **Heuristic conflicts**: Different heuristics may contradict each other
+

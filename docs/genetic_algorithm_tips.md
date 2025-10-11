@@ -883,3 +883,4 @@ class AdaptiveCrossoverTrainer(GeneticTrainer):
 3. **Multi-objective complexity**: Start with simple weighted sum
 4. **Selection pressure**: Too high can cause premature convergence
 5. **Diversity maintenance overhead**: Can slow down training significantly
+
