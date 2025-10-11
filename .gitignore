@@ -79,3 +79,5 @@ dmypy.json
 # uv
 .uv/
 uv.lock
+
+test.py

@@ -108,22 +108,27 @@ class CNN2048:
         Get model weights for GA operations.
 
         Returns:
-            List of weight arrays
+            List of weight arrays from trainable layers only
         """
-        return [layer.get_weights() for layer in self.model.layers if hasattr(layer, 'get_weights')]
+        trainable_weights = []
+        for layer in self.model.layers:
+            if hasattr(layer, 'get_weights') and layer.get_weights():
+                trainable_weights.append(layer.get_weights())
+        return trainable_weights
 
     def set_weights(self, weights: List[np.ndarray]):
         """
         Set model weights from GA operations.
 
         Args:
-            weights: List of weight arrays
+            weights: List of weight arrays from trainable layers only
         """
         weight_idx = 0
         for layer in self.model.layers:
-            if hasattr(layer, 'set_weights') and len(layer.get_weights()) > 0:
-                layer.set_weights(weights[weight_idx])
-                weight_idx += 1
+            if hasattr(layer, 'set_weights') and layer.get_weights():
+                if weight_idx < len(weights):
+                    layer.set_weights(weights[weight_idx])
+                    weight_idx += 1
 
     def mutate_weights(self, mutation_rate: float, mutation_strength: float):
         """

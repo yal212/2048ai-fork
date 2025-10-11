@@ -79,15 +79,7 @@ def save_game_data(games_data: List[Dict], filepath: str):
     # Convert numpy arrays to lists for JSON serialization
     serializable_data = []
     for game_data in games_data:
-        serializable_game = {}
-        for key, value in game_data.items():
-            if isinstance(value, np.ndarray):
-                serializable_game[key] = value.tolist()
-            elif isinstance(value, dict):
-                # Recursively handle nested dictionaries
-                serializable_game[key] = _make_serializable(value)
-            else:
-                serializable_game[key] = value
+        serializable_game = _make_serializable(game_data)
         serializable_data.append(serializable_game)
 
     data = {
