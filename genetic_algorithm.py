@@ -7,6 +7,7 @@ import numpy as np
 import random
 import multiprocessing as mp
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from tqdm import tqdm
 from typing import List, Tuple, Dict, Optional
 from cnn_model import CNN2048
 from game2048 import Game2048
@@ -238,12 +239,11 @@ class GeneticTrainer:
         print(f"Evaluating generation {self.generation} sequentially...")
 
         fitness_results = []
-        for i, model in enumerate(self.population):
-            print(f"  Evaluating model {i+1}/{len(self.population)}", end='\r')
+        for model in tqdm(self.population, desc=f"Evaluating Generation {self.generation} (Sequential)"):
             result = self.evaluate_fitness(model)
             fitness_results.append(result)
 
-        print(f"\nGeneration {self.generation} evaluation complete!")
+        print(f"Generation {self.generation} evaluation complete!")
 
         return fitness_results
 
@@ -287,26 +287,22 @@ class GeneticTrainer:
 
                 # Collect results as they complete
                 results = [None] * len(self.population)
-                completed = 0
+                pbar = tqdm(total=len(self.population), desc=f"Evaluating Generation {self.generation} (Parallel)")
                 for future in as_completed(future_to_index):
                     index = future_to_index[future]
                     try:
                         result = future.result()
                         results[index] = result
-                        completed += 1
-                        print(
-                            f"  Completed {completed}/{len(self.population)} evaluations", end='\r')
                     except Exception as e:
-                        print(f"\nError evaluating model {index}: {e}")
+                        pbar.write(f"Error evaluating model {index}: {e}")
                         # Fallback to sequential evaluation for this model
                         results[index] = self.evaluate_fitness(
                             self.population[index])
-                        completed += 1
-                        print(
-                            f"  Fallback evaluation completed {completed}/{len(self.population)}", end='\r')
+                    finally:
+                        pbar.update(1)
+                pbar.close()
 
-            print(
-                f"\nGeneration {self.generation} parallel evaluation complete!")
+            print(f"Generation {self.generation} parallel evaluation complete!")
             return results
 
         except Exception as e:
