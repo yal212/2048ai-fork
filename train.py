@@ -3,10 +3,12 @@ Main training script for AI 2048 game
 Orchestrates genetic algorithm training with comprehensive data logging.
 """
 
+import tensorflow as tf
 import os
 import sys
 import argparse
 import time
+import random
 from typing import Dict, List, Optional
 from config import GA_CONFIG, TRAINING_CONFIG, GAME_CONFIG, print_config
 from genetic_algorithm import GeneticTrainer
@@ -15,6 +17,8 @@ from utils import (
     save_generation_data, create_experiment_folder,
     save_training_metrics, get_timestamp
 )
+os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'  # 只顯示 Warning 和 Error，忽略 Info
+os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'  # 關閉 OneDNN 優化
 
 
 class TrainingManager:
@@ -24,7 +28,7 @@ class TrainingManager:
     TODO: Add early stopping based on convergence criteria
     TODO: Implement checkpointing for resuming training
     TODO: Add real-time monitoring of training progress
-    TODO: Implement parallel evaluation for faster training
+    Finished TODO: Implement parallel evaluation for faster training
     """
 
     def __init__(self, experiment_name: str = None, config_overrides: Dict = None):
@@ -99,6 +103,7 @@ class TrainingManager:
         Returns:
             List of game data dictionaries
         """
+        import numpy as np
         best_model, _ = self.trainer.get_best_model()
         games_data = []
 
@@ -134,11 +139,11 @@ class TrainingManager:
                 if len(valid_moves) < 4:
                     valid_probs = [action_probs[i] for i in valid_moves]
                     valid_probs = [p / sum(valid_probs) for p in valid_probs]  # Renormalize
-                    import numpy as np
-                    action_idx = np.random.choice(len(valid_moves), p=valid_probs)
+                    action_idx = random.choices(
+                        range(len(valid_moves)), weights=valid_probs)[0]
                     action = valid_moves[action_idx]
                 else:
-                    action = np.random.choice(4, p=action_probs)
+                    action = random.choices(range(4), weights=action_probs)[0]
 
                 # Execute move
                 state, reward, game_over, info = game.step(action)
@@ -304,6 +309,12 @@ def main():
     parser.add_argument('--reward-type', type=str, choices=['score', 'combine', 'survival'],
                        help='Reward function type')
 
+    # Multiprocessing arguments
+    parser.add_argument('--workers', type=int,
+                        help='Number of parallel workers')
+    parser.add_argument('--no-multiprocessing', action='store_true',
+                        help='Disable multiprocessing (use sequential evaluation)')
+
     args = parser.parse_args()
 
     # Prepare config overrides
@@ -321,6 +332,20 @@ def main():
         config_overrides.setdefault('ga_config', {})['mutation_rate'] = args.mutation_rate
     if args.reward_type:
         config_overrides.setdefault('ga_config', {})['reward_type'] = args.reward_type
+
+    # Multiprocessing overrides
+    from config import MULTIPROCESSING_CONFIG
+    if args.workers:
+        config_overrides.setdefault('ga_config', {})['multiprocessing'] = {
+            **MULTIPROCESSING_CONFIG,
+            'num_workers': args.workers
+        }
+
+    if args.no_multiprocessing:
+        config_overrides.setdefault('ga_config', {})['multiprocessing'] = {
+            **MULTIPROCESSING_CONFIG,
+            'enabled': False
+        }
 
     # Create and run training
     trainer_manager = TrainingManager(
@@ -345,4 +370,10 @@ def main():
 
 
 if __name__ == "__main__":
+    # Set multiprocessing start method for Windows compatibility
+    import multiprocessing as mp
+    try:
+        mp.set_start_method('spawn', force=True)
+    except RuntimeError:
+        pass  # Already set
     main()
