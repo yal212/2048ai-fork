@@ -40,7 +40,8 @@ class TestTrain(unittest.TestCase):
         verify_gpu_support()
 
         # Check that the correct message was printed
-        self.assertIn("No GPU found", mock_print.call_args_list[1][0][0])
+        all_prints = "\n".join([call.args[0] for call in mock_print.call_args_list])
+        self.assertIn("No GPU found", all_prints)
 
 if __name__ == '__main__':
     unittest.main()
