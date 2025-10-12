@@ -27,9 +27,10 @@ class TestTrain(unittest.TestCase):
         mock_set_memory_growth.assert_called_once_with(mock_gpu, True)
 
         # Check that the correct messages were printed
-        self.assertIn("Found 1 GPU(s)", mock_print.call_args_list[1][0][0])
-        self.assertIn("Name: TEST_GPU", mock_print.call_args_list[3][0][0])
-        self.assertIn("Memory Growth: Enabled", mock_print.call_args_list[5][0][0])
+        all_prints = "\n".join([call.args[0] for call in mock_print.call_args_list])
+        self.assertIn("Found 1 GPU(s)", all_prints)
+        self.assertIn("Name: TEST_GPU", all_prints)
+        self.assertIn("Memory Growth: Enabled", all_prints)
 
     @patch('train.tf.config.list_physical_devices')
     @patch('builtins.print')
