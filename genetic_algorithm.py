@@ -13,41 +13,34 @@ from game2048 import Game2048
 from config import GA_CONFIG, GAME_CONFIG, get_model_input_shape
 
 
-def evaluate_model_parallel(model_data: Dict, eval_config: Dict) -> Dict:
+def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_size: int = 4) -> Dict:
     """
-    Evaluate a single model in a separate process for parallel processing.
+    Core evaluation logic for a model. Plays games and calculates fitness metrics.
+
+    This is a private helper function used by both evaluate_fitness and evaluate_model_parallel
+    to avoid code duplication.
 
     Args:
-        model_data: Dictionary containing model weights and configuration
-        eval_config: Evaluation configuration (games_per_agent, max_moves, etc.)
+        model: CNN2048 model to evaluate
+        num_games: Number of games to play
+        max_moves_per_game: Maximum moves allowed per game
+        board_size: Size of the game board (default: 4)
 
     Returns:
         Dictionary with fitness metrics
     """
-    # Import inside function to avoid pickling issues
-    from cnn_model import CNN2048
-    from game2048 import Game2048
-
-    # Recreate model from weights
-    model = CNN2048(
-        input_shape=model_data['input_shape'],
-        config=model_data['model_config']
-    )
-    model.set_weights(model_data['weights'])
-
-    # Evaluate fitness
     total_score = 0
     total_moves = 0
     max_tile_reached = 2
     games_completed = 0
 
-    for _ in range(eval_config['games_per_agent']):
-        game = Game2048(board_size=eval_config['board_size'])
+    for _ in range(num_games):
+        game = Game2048(board_size=board_size)
         state = game.reset()
         game_over = False
         moves = 0
 
-        while not game_over and moves < eval_config['max_moves_per_game']:
+        while not game_over and moves < max_moves_per_game:
             # Get valid moves
             valid_moves = game.get_valid_moves()
             if not valid_moves:
@@ -56,7 +49,7 @@ def evaluate_model_parallel(model_data: Dict, eval_config: Dict) -> Dict:
             # Get model prediction
             action_probs = model.predict(state)
 
-            # Choose action
+            # Choose action (filter to valid moves if needed)
             if len(valid_moves) < 4:
                 valid_probs = np.array([action_probs[i] for i in valid_moves])
                 if np.sum(valid_probs) > 0:
@@ -84,12 +77,15 @@ def evaluate_model_parallel(model_data: Dict, eval_config: Dict) -> Dict:
             games_completed += 1
 
     # Calculate metrics
-    avg_score = total_score / eval_config['games_per_agent']
-    avg_moves = total_moves / eval_config['games_per_agent']
+    avg_score = total_score / num_games
+    avg_moves = total_moves / num_games
 
-    # Calculate fitness using same formula as original
-    fitness = (avg_score * 0.7 + max_tile_reached *
-               100 * 0.2 + avg_moves * 0.1)
+    # Multi-objective fitness function
+    fitness = (
+        avg_score * 0.7 +  # Primary: average score
+        max_tile_reached * 100 * 0.2 +  # Secondary: max tile reached
+        avg_moves * 0.1  # Tertiary: survival (more moves = better)
+    )
 
     return {
         'fitness': fitness,
@@ -97,8 +93,38 @@ def evaluate_model_parallel(model_data: Dict, eval_config: Dict) -> Dict:
         'max_tile': max_tile_reached,
         'avg_moves': avg_moves,
         'games_completed': games_completed,
-        'total_games': eval_config['games_per_agent']
+        'total_games': num_games
     }
+
+
+def evaluate_model_parallel(model_data: Dict, eval_config: Dict) -> Dict:
+    """
+    Evaluate a single model in a separate process for parallel processing.
+
+    Args:
+        model_data: Dictionary containing model weights and configuration
+        eval_config: Evaluation configuration (games_per_agent, max_moves, etc.)
+
+    Returns:
+        Dictionary with fitness metrics
+    """
+    # Import inside function to avoid pickling issues
+    from cnn_model import CNN2048
+
+    # Recreate model from weights
+    model = CNN2048(
+        input_shape=model_data['input_shape'],
+        config=model_data['model_config']
+    )
+    model.set_weights(model_data['weights'])
+
+    # Use core evaluation logic
+    return _evaluate_model_core(
+        model=model,
+        num_games=eval_config['games_per_agent'],
+        max_moves_per_game=eval_config['max_moves_per_game'],
+        board_size=eval_config['board_size']
+    )
 
 
 class GeneticTrainer:
@@ -173,73 +199,14 @@ class GeneticTrainer:
             Dictionary with fitness metrics
         """
         num_games = num_games or self.config['games_per_agent']
-        games = [Game2048() for _ in range(num_games)]
 
-        total_score = 0
-        total_moves = 0
-        max_tile_reached = 2
-        games_completed = 0
-
-        for game in games:
-            state = game.reset()
-            game_over = False
-            moves = 0
-
-            while not game_over and moves < self.config['max_moves_per_game']:
-                # Get valid moves
-                valid_moves = game.get_valid_moves()
-                if not valid_moves:
-                    break
-
-                # Get model prediction
-                action_probs = model.predict(state)
-
-                # Choose action (filter to valid moves if needed)
-                if len(valid_moves) < 4:
-                    valid_probs = np.array([action_probs[i] for i in valid_moves])
-                    if np.sum(valid_probs) > 0:
-                        valid_probs = valid_probs / np.sum(valid_probs)  # Renormalize
-                    else:
-                        # Assign uniform probability if all valid moves have zero probability
-                        valid_probs = np.ones(len(valid_moves)) / len(valid_moves)
-                    action_idx = random.choices(
-                        range(len(valid_moves)), weights=valid_probs)[0]
-                    action = valid_moves[action_idx]
-                else:
-                    action = random.choices(range(4), weights=action_probs)[0]
-
-                # Execute move
-                state, reward, game_over, info = game.step(action)
-                moves += 1
-
-            # Collect game statistics
-            stats = game.get_game_stats()
-            total_score += stats['score']
-            total_moves += stats['move_count']
-            max_tile_reached = max(max_tile_reached, stats['max_tile'])
-
-            if game_over:
-                games_completed += 1
-
-        # Calculate fitness metrics
-        avg_score = total_score / num_games
-        avg_moves = total_moves / num_games
-
-        # Multi-objective fitness function
-        fitness = (
-            avg_score * 0.7 +  # Primary: average score
-            max_tile_reached * 100 * 0.2 +  # Secondary: max tile reached
-            avg_moves * 0.1  # Tertiary: survival (more moves = better)
+        # Use core evaluation logic
+        return _evaluate_model_core(
+            model=model,
+            num_games=num_games,
+            max_moves_per_game=self.config['max_moves_per_game'],
+            board_size=GAME_CONFIG['board_size']
         )
-
-        return {
-            'fitness': fitness,
-            'avg_score': avg_score,
-            'max_tile': max_tile_reached,
-            'avg_moves': avg_moves,
-            'games_completed': games_completed,
-            'total_games': num_games
-        }
 
     def evaluate_population(self) -> List[Dict]:
         """
