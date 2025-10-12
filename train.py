@@ -17,8 +17,8 @@ from utils import (
     save_generation_data, create_experiment_folder,
     save_training_metrics, get_timestamp
 )
-os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'  # 只顯示 Warning 和 Error，忽略 Info
-os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'  # 關閉 OneDNN 優化
+os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'  # Suppress informational messages, only show warnings and errors
+os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'  # Disable oneDNN custom operations
 
 
 class TrainingManager:
