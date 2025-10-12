@@ -23,6 +23,32 @@ os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'  # Suppress informational messages, onl
 os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'  # Disable oneDNN custom operations
 
 
+def verify_gpu_support():
+    """
+    Check for GPU devices, print their details, and configure memory growth.
+    Enabling memory growth is crucial for multiprocessing with TensorFlow.
+    """
+    try:
+        gpus = tf.config.list_physical_devices('GPU')
+        if gpus:
+            print("=" * 50)
+            print(f"✅ Found {len(gpus)} GPU(s):")
+            for i, gpu in enumerate(gpus):
+                tf.config.experimental.set_memory_growth(gpu, True)
+                details = tf.config.experimental.get_device_details(gpu)
+                print(f"  GPU {i}:")
+                print(f"    Name: {details.get('device_name', 'N/A')}")
+                print(f"    Compute Capability: {details.get('compute_capability', 'N/A')}")
+                print(f"    Memory Growth: Enabled")
+            print("=" * 50)
+        else:
+            print("=" * 50)
+            print("⚠️ No GPU found. Training will run on CPU.")
+            print("=" * 50)
+    except Exception as e:
+        print(f"An error occurred during GPU verification: {e}")
+
+
 class TrainingManager:
     """
     Manages the complete training process with logging and checkpointing.
@@ -303,6 +329,9 @@ class TrainingManager:
 
 def main():
     """Main function for training script."""
+    # Verify GPU support at the start
+    verify_gpu_support()
+
     parser = argparse.ArgumentParser(description='Train AI 2048 with Genetic Algorithm')
 
     parser.add_argument('--experiment', type=str, help='Experiment name')
