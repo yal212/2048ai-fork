@@ -340,17 +340,17 @@ def main():
 
     # Multiprocessing overrides
     from config import MULTIPROCESSING_CONFIG
-    if args.workers:
-        config_overrides.setdefault('ga_config', {})['multiprocessing'] = {
-            **MULTIPROCESSING_CONFIG,
-            'num_workers': args.workers
-        }
+    if args.workers is not None or args.no_multiprocessing:
+        # Get current multiprocessing config or default
+        mp_config = config_overrides.setdefault('ga_config', {}).get('multiprocessing', MULTIPROCESSING_CONFIG.copy())
 
-    if args.no_multiprocessing:
-        config_overrides.setdefault('ga_config', {})['multiprocessing'] = {
-            **MULTIPROCESSING_CONFIG,
-            'enabled': False
-        }
+        # Apply command-line arguments
+        if args.workers is not None:
+            mp_config['num_workers'] = args.workers
+        if args.no_multiprocessing:
+            mp_config['enabled'] = False
+
+        config_overrides['ga_config']['multiprocessing'] = mp_config
 
     # Create and run training
     trainer_manager = TrainingManager(
