@@ -137,8 +137,12 @@ class TrainingManager:
 
                 # Choose action
                 if len(valid_moves) < 4:
-                    valid_probs = [action_probs[i] for i in valid_moves]
-                    valid_probs = [p / sum(valid_probs) for p in valid_probs]  # Renormalize
+                    valid_probs = np.array([action_probs[i] for i in valid_moves])
+                    if np.sum(valid_probs) > 0:
+                        valid_probs = valid_probs / np.sum(valid_probs)  # Renormalize
+                    else:
+                        # Assign uniform probability if all valid moves have zero probability
+                        valid_probs = np.ones(len(valid_moves)) / len(valid_moves)
                     action_idx = random.choices(
                         range(len(valid_moves)), weights=valid_probs)[0]
                     action = valid_moves[action_idx]
