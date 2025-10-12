@@ -249,9 +249,17 @@ class GeneticTrainer:
             List of fitness dictionaries for each model
         """
         if self.use_multiprocessing and self.num_workers > 1:
-            return self.evaluate_population_parallel()
+            results = self.evaluate_population_parallel()
         else:
-            return self.evaluate_population_sequential()
+            results = self.evaluate_population_sequential()
+
+        # Extract fitness scores
+        self.fitness_scores = [result['fitness'] for result in results]
+
+        # Update training statistics
+        self._update_training_stats(results)
+
+        return results
 
     def evaluate_population_sequential(self) -> List[Dict]:
         """
@@ -269,12 +277,6 @@ class GeneticTrainer:
             fitness_results.append(result)
 
         print(f"\nGeneration {self.generation} evaluation complete!")
-
-        # Extract fitness scores
-        self.fitness_scores = [result['fitness'] for result in fitness_results]
-
-        # Update training statistics
-        self._update_training_stats(fitness_results)
 
         return fitness_results
 
@@ -295,12 +297,7 @@ class GeneticTrainer:
                 model_data = {
                     'weights': model.get_weights(),
                     'input_shape': model.input_shape,
-                    'model_config': {
-                        'conv_layers': model.config['conv_layers'],
-                        'dense_layers': model.config['dense_layers'],
-                        'dropout_rate': model.config['dropout_rate'],
-                        'output_activation': model.config['output_activation']
-                    }
+                    'model_config': model.config
                 }
                 model_data_list.append(model_data)
 
@@ -340,12 +337,6 @@ class GeneticTrainer:
                         completed += 1
                         print(
                             f"  Fallback evaluation completed {completed}/{len(self.population)}", end='\r')
-
-            # Extract fitness scores
-            self.fitness_scores = [result['fitness'] for result in results]
-
-            # Update training statistics
-            self._update_training_stats(results)
 
             print(
                 f"\nGeneration {self.generation} parallel evaluation complete!")

@@ -9,6 +9,8 @@ import sys
 import argparse
 import time
 import random
+import numpy as np
+import multiprocessing as mp
 from typing import Dict, List, Optional
 from config import GA_CONFIG, TRAINING_CONFIG, GAME_CONFIG, print_config
 from genetic_algorithm import GeneticTrainer
@@ -103,7 +105,6 @@ class TrainingManager:
         Returns:
             List of game data dictionaries
         """
-        import numpy as np
         best_model, _ = self.trainer.get_best_model()
         games_data = []
 
@@ -375,7 +376,6 @@ def main():
 
 if __name__ == "__main__":
     # Set multiprocessing start method for Windows compatibility
-    import multiprocessing as mp
     try:
         mp.set_start_method('spawn', force=True)
     except RuntimeError:
