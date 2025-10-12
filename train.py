@@ -46,7 +46,7 @@ def verify_gpu_support():
             print("⚠️ No GPU found. Training will run on CPU.")
             print("=" * 50)
     except Exception as e:
-        print(f"An error occurred during GPU verification: {e}")
+        print(f"An error occurred during GPU verification: {type(e).__name__}: {e}")
 
 
 class TrainingManager:
