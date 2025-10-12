@@ -19,18 +19,22 @@ class TestTrain(unittest.TestCase):
         mock_gpu = MagicMock()
         mock_list_physical_devices.return_value = [mock_gpu]
 
-        # Mock device details
-        with patch('train.tf.config.experimental.get_device_details', return_value={'device_name': 'TEST_GPU'}):
+        # Mock device details to be more complete
+        device_details = {'device_name': 'TEST_GPU', 'compute_capability': (7, 5)}
+        with patch('train.tf.config.experimental.get_device_details', return_value=device_details):
             verify_gpu_support()
 
         # Check that memory growth was set
         mock_set_memory_growth.assert_called_once_with(mock_gpu, True)
 
-        # Check that the correct messages were printed
-        all_prints = "\n".join([call.args[0] for call in mock_print.call_args_list])
-        self.assertIn("Found 1 GPU(s)", all_prints)
-        self.assertIn("Name: TEST_GPU", all_prints)
-        self.assertIn("Memory Growth: Enabled", all_prints)
+        # Check that the correct messages were printed with more specific assertions
+        print_calls = [call.args[0] for call in mock_print.call_args_list]
+        self.assertIn('=' * 50, print_calls)
+        self.assertIn('✅ Found 1 GPU(s):', print_calls)
+        self.assertIn('  GPU 0:', print_calls)
+        self.assertIn('    Name: TEST_GPU', print_calls)
+        self.assertIn('    Compute Capability: (7, 5)', print_calls)
+        self.assertIn('    Memory Growth: Enabled', print_calls)
 
     @patch('train.tf.config.list_physical_devices')
     @patch('builtins.print')
