@@ -4,11 +4,13 @@ Implements population management, selection, crossover, and mutation operations.
 """
 
 import numpy as np
-import random
 import multiprocessing as mp
+import random
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from tqdm import tqdm
 from typing import List, Tuple, Dict, Optional
+
+from tqdm import tqdm
+
 from cnn_model import CNN2048
 from game2048 import Game2048
 from config import GA_CONFIG, GAME_CONFIG, get_model_input_shape
