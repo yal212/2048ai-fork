@@ -3,14 +3,17 @@ Genetic Algorithm for training 2048 CNN models
 Implements population management, selection, crossover, and mutation operations.
 """
 
-import numpy as np
-import random
 import multiprocessing as mp
+import random
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from typing import List, Tuple, Dict, Optional
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+from tqdm import tqdm
+
 from cnn_model import CNN2048
-from game2048 import Game2048
 from config import GA_CONFIG, GAME_CONFIG, get_model_input_shape
+from game2048 import Game2048
 
 
 def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_size: int = 4) -> Dict:
@@ -238,12 +241,11 @@ class GeneticTrainer:
         print(f"Evaluating generation {self.generation} sequentially...")
 
         fitness_results = []
-        for i, model in enumerate(self.population):
-            print(f"  Evaluating model {i+1}/{len(self.population)}", end='\r')
+        for model in tqdm(self.population, desc=f"Evaluating Generation {self.generation} (Sequential)"):
             result = self.evaluate_fitness(model)
             fitness_results.append(result)
 
-        print(f"\nGeneration {self.generation} evaluation complete!")
+        print(f"Generation {self.generation} evaluation complete!")
 
         return fitness_results
 
@@ -287,26 +289,21 @@ class GeneticTrainer:
 
                 # Collect results as they complete
                 results = [None] * len(self.population)
-                completed = 0
-                for future in as_completed(future_to_index):
-                    index = future_to_index[future]
-                    try:
-                        result = future.result()
-                        results[index] = result
-                        completed += 1
-                        print(
-                            f"  Completed {completed}/{len(self.population)} evaluations", end='\r')
-                    except Exception as e:
-                        print(f"\nError evaluating model {index}: {e}")
-                        # Fallback to sequential evaluation for this model
-                        results[index] = self.evaluate_fitness(
-                            self.population[index])
-                        completed += 1
-                        print(
-                            f"  Fallback evaluation completed {completed}/{len(self.population)}", end='\r')
+                with tqdm(total=len(self.population), desc=f"Evaluating Generation {self.generation} (Parallel)") as pbar:
+                    for future in as_completed(future_to_index):
+                        index = future_to_index[future]
+                        try:
+                            result = future.result()
+                            results[index] = result
+                        except Exception as e:
+                            pbar.write(f"Error evaluating model {index}: {e}")
+                            # Fallback to sequential evaluation for this model
+                            results[index] = self.evaluate_fitness(
+                                self.population[index])
+                        finally:
+                            pbar.update(1)
 
-            print(
-                f"\nGeneration {self.generation} parallel evaluation complete!")
+            print(f"Generation {self.generation} parallel evaluation complete!")
             return results
 
         except Exception as e:
