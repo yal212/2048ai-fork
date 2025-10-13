@@ -287,20 +287,19 @@ class GeneticTrainer:
 
                 # Collect results as they complete
                 results = [None] * len(self.population)
-                pbar = tqdm(total=len(self.population), desc=f"Evaluating Generation {self.generation} (Parallel)")
-                for future in as_completed(future_to_index):
-                    index = future_to_index[future]
-                    try:
-                        result = future.result()
-                        results[index] = result
-                    except Exception as e:
-                        pbar.write(f"Error evaluating model {index}: {e}")
-                        # Fallback to sequential evaluation for this model
-                        results[index] = self.evaluate_fitness(
-                            self.population[index])
-                    finally:
-                        pbar.update(1)
-                pbar.close()
+                with tqdm(total=len(self.population), desc=f"Evaluating Generation {self.generation} (Parallel)") as pbar:
+                    for future in as_completed(future_to_index):
+                        index = future_to_index[future]
+                        try:
+                            result = future.result()
+                            results[index] = result
+                        except Exception as e:
+                            pbar.write(f"Error evaluating model {index}: {e}")
+                            # Fallback to sequential evaluation for this model
+                            results[index] = self.evaluate_fitness(
+                                self.population[index])
+                        finally:
+                            pbar.update(1)
 
             print(f"Generation {self.generation} parallel evaluation complete!")
             return results
