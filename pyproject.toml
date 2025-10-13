@@ -108,7 +108,15 @@ warn_unreachable = true
 strict_equality = true
 
 [tool.hatch.build.targets.wheel]
-packages = ["."]
+py-modules = [
+    "config",
+    "cnn_model",
+    "game2048",
+    "genetic_algorithm",
+    "replay",
+    "train",
+    "utils"
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
