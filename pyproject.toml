@@ -65,8 +65,8 @@ Issues = "https://github.com/yourusername/ai-2048-game/issues"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-[tool.uv]
-dev-dependencies = [
+[dependency-groups]
+dev = [
     "pytest>=6.0.0",
     "pytest-cov>=2.12.0",
     "black>=22.0.0",
@@ -107,15 +107,21 @@ warn_no_return = true
 warn_unreachable = true
 strict_equality = true
 
+[tool.hatch.build]
+include = [
+    "*.py",
+]
+
 [tool.hatch.build.targets.wheel]
-py-modules = [
-    "config",
-    "cnn_model",
-    "game2048",
-    "genetic_algorithm",
-    "replay",
-    "train",
-    "utils"
+only-include = [
+    "config.py",
+    "cnn_model.py",
+    "game2048.py",
+    "genetic_algorithm.py",
+    "replay.py",
+    "train.py",
+    "utils.py",
+    "__init__.py",
 ]
 
 [tool.pytest.ini_options]
