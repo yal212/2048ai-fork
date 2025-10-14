@@ -1009,4 +1009,3 @@ def _build_model_with_augmentation(self):
 3. **Attention mechanisms**: Can be computationally expensive
 4. **Batch norm placement**: Wrong placement can hurt performance
 5. **Dropout in wrong places**: Don't use dropout in final layers
-
