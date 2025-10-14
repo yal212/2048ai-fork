@@ -1076,4 +1076,3 @@ class StatisticsVisualizationReplay(MoveAnalysisReplay):
 3. **Analysis accuracy**: Ensure move analysis is mathematically correct
 4. **Visualization clarity**: Keep text-based graphs readable
 5. **State management**: Properly track current position and game state
-

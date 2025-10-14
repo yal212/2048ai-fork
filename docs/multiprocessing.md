@@ -49,46 +49,46 @@ import numpy as np
 def evaluate_model_parallel(model_data, config):
     """
     Evaluate a single model in a separate process.
-    
+
     Args:
         model_data: Dictionary containing model weights and configuration
         config: Evaluation configuration (games_per_agent, max_moves, etc.)
-    
+
     Returns:
         Dictionary with fitness metrics
     """
     # Import inside function to avoid pickling issues
     from cnn_model import CNN2048
     from game2048 import Game2048
-    
+
     # Recreate model from weights
     model = CNN2048(
         input_shape=model_data['input_shape'],
         config=model_data['model_config']
     )
     model.set_weights(model_data['weights'])
-    
+
     # Evaluate fitness
     total_score = 0
     total_moves = 0
     max_tile_reached = 2
     games_completed = 0
-    
+
     for _ in range(config['games_per_agent']):
         game = Game2048(board_size=config['board_size'])
         state = game.reset()
         game_over = False
         moves = 0
-        
+
         while not game_over and moves < config['max_moves_per_game']:
             # Get valid moves
             valid_moves = game.get_valid_moves()
             if not valid_moves:
                 break
-            
+
             # Get model prediction
             action_probs = model.predict(state)
-            
+
             # Choose action
             if len(valid_moves) < 4:
                 valid_probs = [action_probs[i] for i in valid_moves]
@@ -97,27 +97,27 @@ def evaluate_model_parallel(model_data, config):
                 action = valid_moves[action_idx]
             else:
                 action = np.random.choice(4, p=action_probs)
-            
+
             # Execute move
             state, reward, game_over, info = game.step(action)
             moves += 1
-        
+
         # Collect game statistics
         stats = game.get_game_stats()
         total_score += stats['score']
         total_moves += stats['move_count']
         max_tile_reached = max(max_tile_reached, stats['max_tile'])
-        
+
         if game_over:
             games_completed += 1
-    
+
     # Calculate metrics
     avg_score = total_score / config['games_per_agent']
     avg_moves = total_moves / config['games_per_agent']
-    
+
     # Calculate fitness using same formula as original
     fitness = (avg_score * 0.7 + max_tile_reached * 100 * 0.2 + avg_moves * 0.1)
-    
+
     return {
         'fitness': fitness,
         'avg_score': avg_score,
@@ -134,17 +134,17 @@ def evaluate_model_parallel(model_data, config):
 class GeneticTrainer:
     def __init__(self, config=None, num_workers=None):
         # ... existing initialization ...
-        
+
         # Multiprocessing configuration
         self.num_workers = num_workers or min(mp.cpu_count(), 8)
         self.use_multiprocessing = True
-        
+
         print(f"Initialized trainer with {self.num_workers} parallel workers")
-    
+
     def evaluate_population_parallel(self):
         """Evaluate population using multiprocessing."""
         print(f"Evaluating generation {self.generation} with {self.num_workers} workers...")
-        
+
         # Prepare model data for parallel processing
         model_data_list = []
         for model in self.population:
@@ -159,24 +159,24 @@ class GeneticTrainer:
                 }
             }
             model_data_list.append(model_data)
-        
+
         # Evaluation configuration
         eval_config = {
             'games_per_agent': self.config['games_per_agent'],
             'max_moves_per_game': self.config['max_moves_per_game'],
             'board_size': GAME_CONFIG['board_size']
         }
-        
+
         # Parallel evaluation
         fitness_results = []
-        
+
         with ProcessPoolExecutor(max_workers=self.num_workers) as executor:
             # Submit all evaluation tasks
             future_to_index = {
                 executor.submit(evaluate_model_parallel, model_data, eval_config): i
                 for i, model_data in enumerate(model_data_list)
             }
-            
+
             # Collect results as they complete
             results = [None] * len(self.population)
             for future in as_completed(future_to_index):
@@ -188,23 +188,23 @@ class GeneticTrainer:
                     print(f"Error evaluating model {index}: {e}")
                     # Fallback to sequential evaluation for this model
                     results[index] = self.evaluate_fitness(self.population[index])
-        
+
         # Extract fitness scores
         self.fitness_scores = [result['fitness'] for result in results]
-        
+
         # Update training statistics
         self._update_training_stats(results)
-        
+
         print(f"Generation {self.generation} evaluation complete!")
         return results
-    
+
     def evaluate_population(self):
         """Evaluate population (with multiprocessing if enabled)."""
         if self.use_multiprocessing and self.num_workers > 1:
             return self.evaluate_population_parallel()
         else:
             return self.evaluate_population_sequential()
-    
+
     def evaluate_population_sequential(self):
         """Original sequential evaluation method."""
         # ... existing sequential evaluation code ...
@@ -234,31 +234,31 @@ GA_CONFIG.update({
 def main():
     """Main function for training script."""
     parser = argparse.ArgumentParser(description='Train AI 2048 with Genetic Algorithm')
-    
+
     # ... existing arguments ...
-    
+
     # Multiprocessing arguments
     parser.add_argument('--workers', type=int, help='Number of parallel workers')
     parser.add_argument('--no-multiprocessing', action='store_true',
                        help='Disable multiprocessing (use sequential evaluation)')
-    
+
     args = parser.parse_args()
-    
+
     # ... existing config overrides ...
-    
+
     # Multiprocessing overrides
     if args.workers:
         config_overrides.setdefault('ga_config', {})['multiprocessing'] = {
             **MULTIPROCESSING_CONFIG,
             'num_workers': args.workers
         }
-    
+
     if args.no_multiprocessing:
         config_overrides.setdefault('ga_config', {})['multiprocessing'] = {
             **MULTIPROCESSING_CONFIG,
             'enabled': False
         }
-    
+
     # Create trainer with multiprocessing config
     trainer_manager = TrainingManager(
         experiment_name=args.experiment,
@@ -276,16 +276,16 @@ For large populations, use chunked processing to reduce memory usage:
 def evaluate_population_chunked(self, chunk_size=None):
     """Evaluate population in chunks to manage memory."""
     chunk_size = chunk_size or self.num_workers * 2
-    
+
     all_results = []
-    
+
     for i in range(0, len(self.population), chunk_size):
         chunk = self.population[i:i + chunk_size]
         chunk_results = self._evaluate_chunk_parallel(chunk)
         all_results.extend(chunk_results)
-        
+
         print(f"Completed chunk {i//chunk_size + 1}/{(len(self.population)-1)//chunk_size + 1}")
-    
+
     return all_results
 ```
 
@@ -299,14 +299,14 @@ from tqdm import tqdm
 def evaluate_population_with_progress(self):
     """Evaluate population with progress monitoring."""
     model_data_list = self._prepare_model_data()
-    
+
     with ProcessPoolExecutor(max_workers=self.num_workers) as executor:
         # Submit all tasks
         futures = [
             executor.submit(evaluate_model_parallel, model_data, self.eval_config)
             for model_data in model_data_list
         ]
-        
+
         # Monitor progress
         results = []
         with tqdm(total=len(futures), desc="Evaluating models") as pbar:
@@ -317,7 +317,7 @@ def evaluate_population_with_progress(self):
                 pbar.set_postfix({
                     'best_fitness': f"{max([r['fitness'] for r in results]):.1f}" if results else "0"
                 })
-    
+
     return results
 ```
 
