@@ -71,15 +71,9 @@ class Game2048:
         """
         # Log-transform tile values to normalize input
         # Add 1 to avoid log(0), then take log2
-
-        # return self.board.reshape(self.board_size, self.board_size, 1) # raw board
-
         one_board = np.where(self.board == 0, 1, self.board)
         log_board = np.log2(one_board)
         return log_board.reshape(self.board_size, self.board_size, 1)
-
-        # log_board = np.log2(self.board + 1)
-        # return log_board.reshape(self.board_size, self.board_size, 1)
 
     def step(self, action: int) -> Tuple[np.ndarray, float, bool, dict]:
         """
@@ -98,7 +92,7 @@ class Game2048:
         prev_score = self.score
         prev_max_tile = self.max_tile
         prev_board = self.board.copy()
-        tiles_combined = 0
+        prev_total_tiles_combined = self.total_tiles_combined
 
         # Execute move
         valid_move = self._make_move(action)
@@ -109,7 +103,7 @@ class Game2048:
             return self.get_state(), reward, False, {'message': 'Invalid move'}
 
         # Calculate tiles combined in this move
-        tiles_combined = self.total_tiles_combined - (len(self.move_history) - 1)
+        tiles_combined = self.total_tiles_combined - prev_total_tiles_combined
 
         # Add new random tile
         self._add_random_tile()

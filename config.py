@@ -32,6 +32,16 @@ MODEL_CONFIG = {
     'dropout_rate': 0.2,
 }
 
+# Multiprocessing Configuration
+MULTIPROCESSING_CONFIG = {
+    'enabled': True,
+    'num_workers': None,  # None = auto-detect (min(cpu_count, 8))
+    'method': 'process',  # 'process' or 'thread'
+    'chunk_size': 1,  # For batch processing
+    'timeout': 300,  # Timeout per model evaluation (seconds)
+    'fallback_to_sequential': True,  # Fall back to sequential if multiprocessing fails
+}
+
 # Genetic Algorithm Configuration
 GA_CONFIG = {
     'population_size': 30,  # Number of agents in population
@@ -43,6 +53,7 @@ GA_CONFIG = {
     'tournament_size': 5,  # Size of tournament for parent selection
     'games_per_agent': 5,  # Number of games each agent plays for evaluation
     'max_moves_per_game': 1000,  # Maximum moves before game ends
+    'multiprocessing': MULTIPROCESSING_CONFIG,  # Multiprocessing configuration
 }
 
 # Training Configuration

@@ -3,12 +3,131 @@ Genetic Algorithm for training 2048 CNN models
 Implements population management, selection, crossover, and mutation operations.
 """
 
-import numpy as np
+import multiprocessing as mp
 import random
-from typing import List, Tuple, Dict, Optional
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+from tqdm import tqdm
+
 from cnn_model import CNN2048
-from game2048 import Game2048
 from config import GA_CONFIG, GAME_CONFIG, get_model_input_shape
+from game2048 import Game2048
+
+
+def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_size: int = 4) -> Dict:
+    """
+    Core evaluation logic for a model. Plays games and calculates fitness metrics.
+
+    This is a private helper function used by both evaluate_fitness and evaluate_model_parallel
+    to avoid code duplication.
+
+    Args:
+        model: CNN2048 model to evaluate
+        num_games: Number of games to play
+        max_moves_per_game: Maximum moves allowed per game
+        board_size: Size of the game board (default: 4)
+
+    Returns:
+        Dictionary with fitness metrics
+    """
+    total_score = 0
+    total_moves = 0
+    max_tile_reached = 2
+    games_completed = 0
+
+    for _ in range(num_games):
+        game = Game2048(board_size=board_size)
+        state = game.reset()
+        game_over = False
+        moves = 0
+
+        while not game_over and moves < max_moves_per_game:
+            # Get valid moves
+            valid_moves = game.get_valid_moves()
+            if not valid_moves:
+                break
+
+            # Get model prediction
+            action_probs = model.predict(state)
+
+            # Choose action (filter to valid moves if needed)
+            if len(valid_moves) < 4:
+                valid_probs = np.array([action_probs[i] for i in valid_moves])
+                if np.sum(valid_probs) > 0:
+                    valid_probs = valid_probs / np.sum(valid_probs)  # Renormalize
+                else:
+                    # Assign uniform probability if all valid moves have zero probability
+                    valid_probs = np.ones(len(valid_moves)) / len(valid_moves)
+                action_idx = random.choices(
+                    range(len(valid_moves)), weights=valid_probs)[0]
+                action = valid_moves[action_idx]
+            else:
+                action = random.choices(range(4), weights=action_probs)[0]
+
+            # Execute move
+            state, reward, game_over, info = game.step(action)
+            moves += 1
+
+        # Collect game statistics
+        stats = game.get_game_stats()
+        total_score += stats['score']
+        total_moves += stats['move_count']
+        max_tile_reached = max(max_tile_reached, stats['max_tile'])
+
+        if game_over:
+            games_completed += 1
+
+    # Calculate metrics
+    avg_score = total_score / num_games
+    avg_moves = total_moves / num_games
+
+    # Multi-objective fitness function
+    fitness = (
+        avg_score * 0.7 +  # Primary: average score
+        max_tile_reached * 100 * 0.2 +  # Secondary: max tile reached
+        avg_moves * 0.1  # Tertiary: survival (more moves = better)
+    )
+
+    return {
+        'fitness': fitness,
+        'avg_score': avg_score,
+        'max_tile': max_tile_reached,
+        'avg_moves': avg_moves,
+        'games_completed': games_completed,
+        'total_games': num_games
+    }
+
+
+def evaluate_model_parallel(model_data: Dict, eval_config: Dict) -> Dict:
+    """
+    Evaluate a single model in a separate process for parallel processing.
+
+    Args:
+        model_data: Dictionary containing model weights and configuration
+        eval_config: Evaluation configuration (games_per_agent, max_moves, etc.)
+
+    Returns:
+        Dictionary with fitness metrics
+    """
+    # Import inside function to avoid pickling issues
+    from cnn_model import CNN2048
+
+    # Recreate model from weights
+    model = CNN2048(
+        input_shape=model_data['input_shape'],
+        config=model_data['model_config']
+    )
+    model.set_weights(model_data['weights'])
+
+    # Use core evaluation logic
+    return _evaluate_model_core(
+        model=model,
+        num_games=eval_config['games_per_agent'],
+        max_moves_per_game=eval_config['max_moves_per_game'],
+        board_size=eval_config['board_size']
+    )
 
 
 class GeneticTrainer:
@@ -47,6 +166,16 @@ class GeneticTrainer:
             'population_diversity': []
         }
 
+        # Multiprocessing configuration
+        multiprocessing_config = self.config.get('multiprocessing', {})
+        self.use_multiprocessing = multiprocessing_config.get('enabled', True)
+        self.num_workers = multiprocessing_config.get('num_workers')
+        if self.num_workers is None:
+            self.num_workers = min(mp.cpu_count(), 8)
+
+        print(
+            f"Initialized trainer with {self.num_workers} parallel workers (multiprocessing: {self.use_multiprocessing})")
+
         self._initialize_population()
 
     def _initialize_population(self):
@@ -73,68 +202,14 @@ class GeneticTrainer:
             Dictionary with fitness metrics
         """
         num_games = num_games or self.config['games_per_agent']
-        games = [Game2048() for _ in range(num_games)]
 
-        total_score = 0
-        total_moves = 0
-        max_tile_reached = 2
-        games_completed = 0
-
-        for game in games:
-            state = game.reset()
-            game_over = False
-            moves = 0
-
-            while not game_over and moves < self.config['max_moves_per_game']:
-                # Get valid moves
-                valid_moves = game.get_valid_moves()
-                if not valid_moves:
-                    break
-
-                # Get model prediction
-                action_probs = model.predict(state)
-
-                # Choose action (filter to valid moves if needed)
-                if len(valid_moves) < 4:
-                    valid_probs = np.array([action_probs[i] for i in valid_moves])
-                    valid_probs = valid_probs / np.sum(valid_probs)  # Renormalize
-                    action_idx = np.random.choice(len(valid_moves), p=valid_probs)
-                    action = valid_moves[action_idx]
-                else:
-                    action = np.random.choice(4, p=action_probs)
-
-                # Execute move
-                state, reward, game_over, info = game.step(action)
-                moves += 1
-
-            # Collect game statistics
-            stats = game.get_game_stats()
-            total_score += stats['score']
-            total_moves += stats['move_count']
-            max_tile_reached = max(max_tile_reached, stats['max_tile'])
-
-            if game_over:
-                games_completed += 1
-
-        # Calculate fitness metrics
-        avg_score = total_score / num_games
-        avg_moves = total_moves / num_games
-
-        # Multi-objective fitness function
-        fitness = (
-            avg_score * 0.7 +  # Primary: average score
-            max_tile_reached * 100 * 0.2 +  # Secondary: max tile reached
-            avg_moves * 0.1  # Tertiary: survival (more moves = better)
+        # Use core evaluation logic
+        return _evaluate_model_core(
+            model=model,
+            num_games=num_games,
+            max_moves_per_game=self.config['max_moves_per_game'],
+            board_size=GAME_CONFIG['board_size']
         )
-
-        return {
-            'fitness': fitness,
-            'avg_score': avg_score,
-            'max_tile': max_tile_reached,
-            'avg_moves': avg_moves,
-            'games_completed': games_completed,
-            'total_games': num_games
-        }
 
     def evaluate_population(self) -> List[Dict]:
         """
@@ -143,23 +218,101 @@ class GeneticTrainer:
         Returns:
             List of fitness dictionaries for each model
         """
-        print(f"Evaluating generation {self.generation}...")
+        if self.use_multiprocessing and self.num_workers > 1:
+            results = self.evaluate_population_parallel()
+        else:
+            results = self.evaluate_population_sequential()
+
+        # Extract fitness scores
+        self.fitness_scores = [result['fitness'] for result in results]
+
+        # Update training statistics
+        self._update_training_stats(results)
+
+        return results
+
+    def evaluate_population_sequential(self) -> List[Dict]:
+        """
+        Evaluate fitness for entire population sequentially.
+
+        Returns:
+            List of fitness dictionaries for each model
+        """
+        print(f"Evaluating generation {self.generation} sequentially...")
 
         fitness_results = []
-        for i, model in enumerate(self.population):
-            print(f"  Evaluating model {i+1}/{len(self.population)}", end='\r')
+        for model in tqdm(self.population, desc=f"Evaluating Generation {self.generation} (Sequential)"):
             result = self.evaluate_fitness(model)
             fitness_results.append(result)
 
-        print(f"\nGeneration {self.generation} evaluation complete!")
-
-        # Extract fitness scores
-        self.fitness_scores = [result['fitness'] for result in fitness_results]
-
-        # Update training statistics
-        self._update_training_stats(fitness_results)
+        print(f"Generation {self.generation} evaluation complete!")
 
         return fitness_results
+
+    def evaluate_population_parallel(self) -> List[Dict]:
+        """
+        Evaluate fitness for entire population using multiprocessing.
+
+        Returns:
+            List of fitness dictionaries for each model
+        """
+        print(
+            f"Evaluating generation {self.generation} with {self.num_workers} parallel workers...")
+
+        try:
+            # Prepare model data for parallel processing
+            model_data_list = []
+            for model in self.population:
+                model_data = {
+                    'weights': model.get_weights(),
+                    'input_shape': model.input_shape,
+                    'model_config': model.config
+                }
+                model_data_list.append(model_data)
+
+            # Evaluation configuration
+            eval_config = {
+                'games_per_agent': self.config['games_per_agent'],
+                'max_moves_per_game': self.config['max_moves_per_game'],
+                'board_size': GAME_CONFIG['board_size']
+            }
+
+            # Parallel evaluation
+            fitness_results = []
+
+            with ProcessPoolExecutor(max_workers=self.num_workers) as executor:
+                # Submit all evaluation tasks
+                future_to_index = {
+                    executor.submit(evaluate_model_parallel, model_data, eval_config): i
+                    for i, model_data in enumerate(model_data_list)
+                }
+
+                # Collect results as they complete
+                results = [None] * len(self.population)
+                with tqdm(total=len(self.population), desc=f"Evaluating Generation {self.generation} (Parallel)") as pbar:
+                    for future in as_completed(future_to_index):
+                        index = future_to_index[future]
+                        try:
+                            result = future.result()
+                            results[index] = result
+                        except Exception as e:
+                            pbar.write(f"Error evaluating model {index}: {e}")
+                            # Fallback to sequential evaluation for this model
+                            results[index] = self.evaluate_fitness(
+                                self.population[index])
+                        finally:
+                            pbar.update(1)
+
+            print(f"Generation {self.generation} parallel evaluation complete!")
+            return results
+
+        except Exception as e:
+            print(f"\nMultiprocessing failed: {e}")
+            if self.config.get('multiprocessing', {}).get('fallback_to_sequential', True):
+                print("Falling back to sequential evaluation...")
+                return self.evaluate_population_sequential()
+            else:
+                raise
 
     def _update_training_stats(self, fitness_results: List[Dict]):
         """Update training statistics."""

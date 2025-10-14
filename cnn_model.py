@@ -41,7 +41,7 @@ class CNN2048:
         model = keras.Sequential()
 
         # Input layer
-        model.add(keras.layers.InputLayer(input_shape=self.input_shape))
+        model.add(keras.layers.InputLayer(shape=self.input_shape))
 
         # Convolutional layers
         for layer_config in self.config['conv_layers']:

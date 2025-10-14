@@ -3,10 +3,14 @@ Main training script for AI 2048 game
 Orchestrates genetic algorithm training with comprehensive data logging.
 """
 
+import tensorflow as tf
 import os
 import sys
 import argparse
 import time
+import random
+import numpy as np
+import multiprocessing as mp
 from typing import Dict, List, Optional
 from config import GA_CONFIG, TRAINING_CONFIG, GAME_CONFIG, print_config
 from genetic_algorithm import GeneticTrainer
@@ -15,6 +19,34 @@ from utils import (
     save_generation_data, create_experiment_folder,
     save_training_metrics, get_timestamp
 )
+os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'  # Suppress informational messages, only show warnings and errors
+os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'  # Disable oneDNN custom operations
+
+
+def verify_gpu_support():
+    """
+    Check for GPU devices, print their details, and configure memory growth.
+    Enabling memory growth is crucial for multiprocessing with TensorFlow.
+    """
+    try:
+        gpus = tf.config.list_physical_devices('GPU')
+        if gpus:
+            print("=" * 50)
+            print(f"✅ Found {len(gpus)} GPU(s):")
+            for i, gpu in enumerate(gpus):
+                tf.config.experimental.set_memory_growth(gpu, True)
+                details = tf.config.experimental.get_device_details(gpu)
+                print(f"  GPU {i}:")
+                print(f"    Name: {details.get('device_name', 'N/A')}")
+                print(f"    Compute Capability: {details.get('compute_capability', 'N/A')}")
+                print(f"    Memory Growth: Enabled")
+            print("=" * 50)
+        else:
+            print("=" * 50)
+            print("⚠️ No GPU found. Training will run on CPU.")
+            print("=" * 50)
+    except Exception as e:
+        print(f"An error occurred during GPU verification: {type(e).__name__}: {e}")
 
 
 class TrainingManager:
@@ -24,7 +56,7 @@ class TrainingManager:
     TODO: Add early stopping based on convergence criteria
     TODO: Implement checkpointing for resuming training
     TODO: Add real-time monitoring of training progress
-    TODO: Implement parallel evaluation for faster training
+    Finished TODO: Implement parallel evaluation for faster training
     """
 
     def __init__(self, experiment_name: str = None, config_overrides: Dict = None):
@@ -132,13 +164,17 @@ class TrainingManager:
 
                 # Choose action
                 if len(valid_moves) < 4:
-                    valid_probs = [action_probs[i] for i in valid_moves]
-                    valid_probs = [p / sum(valid_probs) for p in valid_probs]  # Renormalize
-                    import numpy as np
-                    action_idx = np.random.choice(len(valid_moves), p=valid_probs)
+                    valid_probs = np.array([action_probs[i] for i in valid_moves])
+                    if np.sum(valid_probs) > 0:
+                        valid_probs = valid_probs / np.sum(valid_probs)  # Renormalize
+                    else:
+                        # Assign uniform probability if all valid moves have zero probability
+                        valid_probs = np.ones(len(valid_moves)) / len(valid_moves)
+                    action_idx = random.choices(
+                        range(len(valid_moves)), weights=valid_probs)[0]
                     action = valid_moves[action_idx]
                 else:
-                    action = np.random.choice(4, p=action_probs)
+                    action = random.choices(range(4), weights=action_probs)[0]
 
                 # Execute move
                 state, reward, game_over, info = game.step(action)
@@ -293,6 +329,9 @@ class TrainingManager:
 
 def main():
     """Main function for training script."""
+    # Verify GPU support at the start
+    verify_gpu_support()
+
     parser = argparse.ArgumentParser(description='Train AI 2048 with Genetic Algorithm')
 
     parser.add_argument('--experiment', type=str, help='Experiment name')
@@ -303,6 +342,12 @@ def main():
     parser.add_argument('--mutation-rate', type=float, help='Mutation rate')
     parser.add_argument('--reward-type', type=str, choices=['score', 'combine', 'survival'],
                        help='Reward function type')
+
+    # Multiprocessing arguments
+    parser.add_argument('--workers', type=int,
+                        help='Number of parallel workers')
+    parser.add_argument('--no-multiprocessing', action='store_true',
+                        help='Disable multiprocessing (use sequential evaluation)')
 
     args = parser.parse_args()
 
@@ -321,6 +366,20 @@ def main():
         config_overrides.setdefault('ga_config', {})['mutation_rate'] = args.mutation_rate
     if args.reward_type:
         config_overrides.setdefault('ga_config', {})['reward_type'] = args.reward_type
+
+    # Multiprocessing overrides
+    from config import MULTIPROCESSING_CONFIG
+    if args.workers is not None or args.no_multiprocessing:
+        # Get current multiprocessing config or default
+        mp_config = config_overrides.setdefault('ga_config', {}).get('multiprocessing', MULTIPROCESSING_CONFIG.copy())
+
+        # Apply command-line arguments
+        if args.workers is not None:
+            mp_config['num_workers'] = args.workers
+        if args.no_multiprocessing:
+            mp_config['enabled'] = False
+
+        config_overrides['ga_config']['multiprocessing'] = mp_config
 
     # Create and run training
     trainer_manager = TrainingManager(
@@ -345,4 +404,9 @@ def main():
 
 
 if __name__ == "__main__":
+    # Set multiprocessing start method for Windows compatibility
+    try:
+        mp.set_start_method('spawn', force=True)
+    except RuntimeError:
+        pass  # Already set
     main()
