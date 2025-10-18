@@ -16,7 +16,7 @@ from config import GA_CONFIG, GAME_CONFIG, get_model_input_shape
 from game2048 import Game2048
 
 
-def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_size: int = 4) -> Dict:
+def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_size: int = 4, early_stop_moves: int = 50) -> Dict:
     """
     Core evaluation logic for a model. Plays games and calculates fitness metrics.
 
@@ -28,6 +28,7 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
         num_games: Number of games to play
         max_moves_per_game: Maximum moves allowed per game
         board_size: Size of the game board (default: 4)
+        early_stop_moves: Stop game early if score hasn't improved for this many moves
 
     Returns:
         Dictionary with fitness metrics
@@ -42,6 +43,8 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
         state = game.reset()
         game_over = False
         moves = 0
+        last_score_improvement = 0
+        current_score = 0
 
         while not game_over and moves < max_moves_per_game:
             # Get valid moves
@@ -69,6 +72,17 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
             # Execute move
             state, reward, game_over, info = game.step(action)
             moves += 1
+
+            # Check for score improvement
+            new_score = game.get_game_stats()['score']
+            if new_score > current_score:
+                current_score = new_score
+                last_score_improvement = moves
+
+            # Early stopping: if no score improvement for early_stop_moves consecutive moves
+            if moves - last_score_improvement >= early_stop_moves:
+                print(f"Early stopped after {moves} moves")
+                break
 
         # Collect game statistics
         stats = game.get_game_stats()
@@ -126,7 +140,8 @@ def evaluate_model_parallel(model_data: Dict, eval_config: Dict) -> Dict:
         model=model,
         num_games=eval_config['games_per_agent'],
         max_moves_per_game=eval_config['max_moves_per_game'],
-        board_size=eval_config['board_size']
+        board_size=eval_config['board_size'],
+        early_stop_moves=eval_config.get('early_stop_moves', 50)
     )
 
 
@@ -208,7 +223,8 @@ class GeneticTrainer:
             model=model,
             num_games=num_games,
             max_moves_per_game=self.config['max_moves_per_game'],
-            board_size=GAME_CONFIG['board_size']
+            board_size=GAME_CONFIG['board_size'],
+            early_stop_moves=self.config.get('early_stop_moves', 50)
         )
 
     def evaluate_population(self) -> List[Dict]:
@@ -274,7 +290,8 @@ class GeneticTrainer:
             eval_config = {
                 'games_per_agent': self.config['games_per_agent'],
                 'max_moves_per_game': self.config['max_moves_per_game'],
-                'board_size': GAME_CONFIG['board_size']
+                'board_size': GAME_CONFIG['board_size'],
+                'early_stop_moves': self.config.get('early_stop_moves', 50)
             }
 
             # Parallel evaluation

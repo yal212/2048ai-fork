@@ -53,6 +53,7 @@ GA_CONFIG = {
     'tournament_size': 5,  # Size of tournament for parent selection
     'games_per_agent': 5,  # Number of games each agent plays for evaluation
     'max_moves_per_game': 1000,  # Maximum moves before game ends
+    'early_stop_moves': 10,  # Stop game early if score hasn't improved for this many moves
     'multiprocessing': MULTIPROCESSING_CONFIG,  # Multiprocessing configuration
 }
 
