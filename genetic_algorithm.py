@@ -74,7 +74,7 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
             moves += 1
 
             # Check for score improvement
-            new_score = game.get_game_stats()['score']
+            new_score = game.score
             if new_score > current_score:
                 current_score = new_score
                 last_score_improvement = moves
