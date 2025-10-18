@@ -16,7 +16,7 @@ from config import GA_CONFIG, GAME_CONFIG, get_model_input_shape
 from game2048 import Game2048
 
 
-def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_size: int = 4, early_stop_moves: int = 50) -> Dict:
+def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_size: int = 4, early_stop_moves: int = 10) -> Dict:
     """
     Core evaluation logic for a model. Plays games and calculates fitness metrics.
 
