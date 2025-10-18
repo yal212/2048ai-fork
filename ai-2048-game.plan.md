@@ -118,3 +118,8 @@ ai2048/
 - [x] Build train.py to orchestrate GA training with data logging
 - [x] Implement replay.py for text-based game visualization
 - [x] Create requirements.txt and README.md with setup instructions and improvement suggestions
+
+early stop in evaluation.
+keep parent
+continue train on population
+custom config/reward/fitness function pack
