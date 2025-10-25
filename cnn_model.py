@@ -114,7 +114,7 @@ class CNN2048:
         # Return the numpy array for the first (and only) prediction in the batch
         return predictions.numpy()[0]
 
-    @tf.function
+    @tf.function(reduce_retracing=True)
     def choose_action(self, state_tensor: tf.Tensor, valid_moves_tensor: tf.Tensor) -> tf.Tensor:
         """
         Chooses an action based on model prediction and valid moves.
@@ -154,6 +154,47 @@ class CNN2048:
         chosen_action = tf.random.categorical(tf.math.log([final_probs]), 1)[0, 0]
 
         return chosen_action
+
+    @tf.function(reduce_retracing=True)
+    def choose_action_batch(self, state_tensors: tf.Tensor, valid_moves_tensors: tf.Tensor) -> tf.Tensor:
+        """
+        Chooses an action for a batch of states based on model prediction and valid moves.
+        This method is compiled into a TensorFlow graph for performance.
+
+        Args:
+            state_tensors: A batch of game states as a TensorFlow tensor.
+            valid_moves_tensors: A boolean tensor for the batch of valid moves.
+
+        Returns:
+            A tensor of chosen actions for the batch.
+        """
+        # Get raw model predictions for the entire batch
+        action_probs_batch = self.model(state_tensors)
+
+        # Create a mask for valid moves
+        valid_moves_mask_batch = tf.cast(valid_moves_tensors, dtype=tf.float32)
+
+        # Apply the mask to filter out invalid move probabilities
+        masked_probs_batch = action_probs_batch * valid_moves_mask_batch
+
+        # Renormalize the probabilities of valid moves so they sum to 1 for each item in the batch
+        # Add a small epsilon to avoid division by zero
+        sum_masked_probs = tf.reduce_sum(masked_probs_batch, axis=1, keepdims=True)
+        final_probs_batch = masked_probs_batch / (sum_masked_probs + 1e-9)
+        
+        # For rows where the sum was zero (no valid moves had any probability), we should handle it.
+        # A simple way is to fall back to uniform probability over valid moves.
+        is_sum_zero = tf.reduce_sum(masked_probs_batch, axis=1) == 0
+        num_valid_moves = tf.reduce_sum(tf.cast(valid_moves_tensors, dtype=tf.float32), axis=1)
+        uniform_prob = 1.0 / (num_valid_moves + 1e-9)
+        uniform_probs_batch = tf.ones_like(masked_probs_batch) * valid_moves_mask_batch * tf.expand_dims(uniform_prob, axis=1)
+        
+        final_probs_batch = tf.where(tf.expand_dims(is_sum_zero, axis=1), uniform_probs_batch, final_probs_batch)
+
+        # Sample an action for each item in the batch from the final probability distribution
+        chosen_actions = tf.random.categorical(tf.math.log(final_probs_batch + 1e-9), 1)[:, 0]
+
+        return chosen_actions
 
     def get_weights(self) -> List[np.ndarray]:
         """

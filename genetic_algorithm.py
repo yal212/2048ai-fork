@@ -3,9 +3,7 @@ Genetic Algorithm for training 2048 CNN models
 Implements population management, selection, crossover, and mutation operations.
 """
 
-import multiprocessing as mp
 import random
-from concurrent.futures import ProcessPoolExecutor, as_completed
 from typing import Dict, List, Optional, Tuple
 import tensorflow as tf
 
@@ -15,45 +13,6 @@ from tqdm import tqdm
 from cnn_model import CNN2048
 from config import GA_CONFIG, GAME_CONFIG, get_model_input_shape
 from game2048 import Game2048
-
-
-# --- Worker Initialization for Multiprocessing ---
-# These functions are defined at the top level to be pickleable.
-
-def worker_init(model_config, input_shape):
-    """
-    Initializer for each worker in the ProcessPoolExecutor.
-    Creates a single, reusable model instance per worker process.
-    """
-    global worker_model
-    # Suppress TensorFlow logs in worker processes
-    import os
-    import tensorflow as tf
-    os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'
-
-    # --- CRITICAL FIX ---
-    # Each worker process must configure its own GPU memory growth.
-    gpus = tf.config.list_physical_devices('GPU')
-    if gpus:
-        try:
-            # Enable memory growth for each GPU
-            for gpu in gpus:
-                tf.config.experimental.set_memory_growth(gpu, True)
-        except RuntimeError as e:
-            # Memory growth must be set before GPUs have been initialized
-            print(f"Worker {os.getpid()}: Error setting memory growth: {e}")
-    else:
-        # CPU-only mode optimization:
-        # Limit TensorFlow's internal parallelism to avoid thread oversubscription
-        # when using multiple worker processes. This is crucial for performance.
-        os.environ['OMP_NUM_THREADS'] = '1'
-        os.environ['TF_NUM_INTRAOP_THREADS'] = '1'
-        os.environ['TF_NUM_INTEROP_THREADS'] = '1'
-        tf.config.threading.set_intra_op_parallelism_threads(1)
-        tf.config.threading.set_inter_op_parallelism_threads(1)
-
-    from cnn_model import CNN2048
-    worker_model = CNN2048(input_shape=input_shape, config=model_config)
 
 
 def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_size: int = 4, early_stop_moves: int = 10) -> Dict:
@@ -145,28 +104,6 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
     }
 
 
-def worker_evaluate(weights: List[np.ndarray], eval_config: Dict) -> Dict:
-    """
-    The target function for worker processes. It uses the globally-scoped,
-    pre-initialized model to evaluate a set of weights.
-
-    Args:
-        weights: The model weights to evaluate.
-        eval_config: Evaluation configuration (games_per_agent, max_moves, etc.)
-
-    Returns:
-        Dictionary with fitness metrics
-    """
-    worker_model.set_weights(weights)
-    return _evaluate_model_core(
-        model=worker_model,
-        num_games=eval_config['games_per_agent'],
-        max_moves_per_game=eval_config['max_moves_per_game'],
-        board_size=eval_config['board_size'],
-        early_stop_moves=eval_config.get('early_stop_moves', 50)
-    )
-
-
 class GeneticTrainer:
     """
     Genetic Algorithm trainer for 2048 CNN models.
@@ -203,51 +140,7 @@ class GeneticTrainer:
             'population_diversity': []
         }
 
-        # Multiprocessing configuration
-        multiprocessing_config = self.config.get('multiprocessing', {})
-        self.use_multiprocessing = multiprocessing_config.get('enabled', True)
-        self.num_workers = multiprocessing_config.get('num_workers')
-        if self.num_workers is None:
-            self.num_workers = min(mp.cpu_count(), 4)
-
-        self.executor: Optional[ProcessPoolExecutor] = None
-        if self.use_multiprocessing and self.num_workers > 0:
-            self._initialize_worker_pool()
-
-        print(
-            f"Initialized trainer with {self.num_workers} parallel workers (multiprocessing: {self.use_multiprocessing})")
-
         self._initialize_population()
-
-    def _initialize_worker_pool(self):
-        """Initializes the persistent worker pool."""
-        if not self.use_multiprocessing or self.num_workers <= 0:
-            return
-
-        try:
-            mp.set_start_method("spawn", force=True)
-            print("Multiprocessing start method set to 'spawn'.")
-        except RuntimeError as e:
-            print(f"Could not set start method: {e}")
-
-        # Get model config from a temporary model
-        # This is needed for the worker initializer
-        temp_model = CNN2048(get_model_input_shape())
-        initializer_args = (temp_model.config, temp_model.input_shape)
-
-        self.executor = ProcessPoolExecutor(
-            max_workers=self.num_workers,
-            initializer=worker_init,
-            initargs=initializer_args
-        )
-        print(f"Persistent worker pool with {self.num_workers} workers initialized.")
-
-    def shutdown(self):
-        """Shutdown the worker pool."""
-        if self.executor:
-            print("Shutting down worker pool...")
-            self.executor.shutdown()
-            self.executor = None
 
     def _initialize_population(self):
         """Initialize the population with random models."""
@@ -290,10 +183,7 @@ class GeneticTrainer:
         Returns:
             List of fitness dictionaries for each model
         """
-        if self.use_multiprocessing and self.num_workers > 1 and self.executor:
-            results = self.evaluate_population_parallel()
-        else:
-            results = self.evaluate_population_sequential()
+        results = self.evaluate_population_batched()
 
         # Extract fitness scores
         self.fitness_scores = [result['fitness'] for result in results]
@@ -303,82 +193,143 @@ class GeneticTrainer:
 
         return results
 
-    def evaluate_population_sequential(self) -> List[Dict]:
+    def evaluate_population_batched(self) -> List[Dict]:
         """
-        Evaluate fitness for entire population sequentially.
+        Evaluate fitness for the entire population using batched inference.
+        This method is much more efficient on GPU than process-based parallelism.
 
         Returns:
-            List of fitness dictionaries for each model
+            List of fitness dictionaries for each model.
         """
-        print(f"Evaluating generation {self.generation} sequentially...")
+        print(f"Evaluating generation {self.generation} with batched inference...")
 
-        fitness_results = []
-        for model in tqdm(self.population, desc=f"Evaluating Generation {self.generation} (Sequential)"):
-            result = self.evaluate_fitness(model)
-            fitness_results.append(result)
+        population_size = len(self.population)
+        games_per_agent = self.config['games_per_agent']
+        num_total_games = population_size * games_per_agent
+        board_size = GAME_CONFIG['board_size']
+        max_moves_per_game = self.config['max_moves_per_game']
+        early_stop_moves = self.config.get('early_stop_moves', 50)
 
-        print(f"Generation {self.generation} evaluation complete!")
+        # Create game instances
+        games = [Game2048(board_size=board_size) for _ in range(num_total_games)]
+        for game in games:
+            game.reset()
 
-        return fitness_results
+        # Map each game to a model index
+        game_to_model_idx = [i for i in range(population_size) for _ in range(games_per_agent)]
 
-    def evaluate_population_parallel(self) -> List[Dict]:
-        """
-        Evaluate fitness for entire population using multiprocessing.
+        # Game-specific tracking
+        active_game_indices = list(range(num_total_games))
+        game_moves = [0] * num_total_games
+        last_score_improvement = [0] * num_total_games
+        current_scores = [0] * num_total_games
 
-        Returns:
-            List of fitness dictionaries for each model
-        """
-        print(
-            f"Evaluating generation {self.generation} with {self.num_workers} parallel workers...")
+        # Final results storage
+        final_results = [None] * population_size
+        game_stats = [None] * num_total_games
 
-        try:
-            # Evaluation configuration
-            eval_config = {
-                'games_per_agent': self.config['games_per_agent'],
-                'max_moves_per_game': self.config['max_moves_per_game'],
-                'board_size': GAME_CONFIG['board_size'],
-                'early_stop_moves': self.config.get('early_stop_moves', 50)
-            }
+        with tqdm(total=num_total_games, desc=f"Evaluating Generation {self.generation} (Batched)") as pbar:
+            while active_game_indices:
+                # --- Collect states and valid moves from active games ---
+                batch_states = []
+                batch_valid_moves = []
+                # This maps the index within the batch to the original game index
+                batch_to_game_idx = []
 
-            # Submit all evaluation tasks
-            future_to_index = {
-                self.executor.submit(worker_evaluate, model.get_weights(), eval_config): i
-                for i, model in enumerate(self.population)
-            }
+                next_active_game_indices = []
+                for game_idx in active_game_indices:
+                    game = games[game_idx]
+                    moves = game_moves[game_idx]
 
-            # Collect results as they complete
-            results = [None] * len(self.population)
-            with tqdm(total=len(self.population), desc=f"Evaluating Generation {self.generation} (Parallel)") as pbar:
-                # A flag to ensure the initialization message is printed only once
-                workers_initialized_message_sent = False
-                for future in as_completed(future_to_index):
-                    if not workers_initialized_message_sent:
-                        pbar.write("All worker processes initialized and starting evaluation.")
-                        workers_initialized_message_sent = True
-
-                    index = future_to_index[future]
-                    try:
-                        result = future.result()
-                        results[index] = result
-                    except Exception as e:
-                        pbar.write(f"Error evaluating model {index}: {e}. This may be due to memory constraints.")
-                        pbar.write("Consider reducing 'num_workers' in your configuration if this persists.")
-                        # Fallback to sequential evaluation for this model
-                        pbar.write(f"Falling back to sequential evaluation for model {index}...")
-                        results[index] = self.evaluate_fitness(self.population[index])
-                    finally:
+                    # Check for termination conditions
+                    if game.game_over or moves >= max_moves_per_game or (moves - last_score_improvement[game_idx] >= early_stop_moves):
+                        game_stats[game_idx] = game.get_game_stats()
                         pbar.update(1)
+                        continue
 
-            print(f"Generation {self.generation} parallel evaluation complete!")
-            return results
+                    valid_moves = game.get_valid_moves()
+                    if not valid_moves:
+                        game_stats[game_idx] = game.get_game_stats()
+                        pbar.update(1)
+                        continue
 
-        except Exception as e:
-            print(f"\nMultiprocessing failed: {e}")
-            if self.config.get('multiprocessing', {}).get('fallback_to_sequential', True):
-                print("Falling back to sequential evaluation...")
-                return self.evaluate_population_sequential()
-            else:
-                raise
+                    # Add to batch for prediction
+                    batch_states.append(game.get_state())
+                    batch_valid_moves.append([i in valid_moves for i in range(4)])
+                    batch_to_game_idx.append(game_idx)
+                    next_active_game_indices.append(game_idx)
+
+                active_game_indices = next_active_game_indices
+                if not active_game_indices:
+                    break
+
+                # --- Group states by model for batched prediction ---
+                model_to_batch_indices: Dict[int, List[int]] = {i: [] for i in range(population_size)}
+                for i, game_idx in enumerate(batch_to_game_idx):
+                    model_idx = game_to_model_idx[game_idx]
+                    model_to_batch_indices[model_idx].append(i)
+
+                # --- Perform batched predictions ---
+                batch_actions = [0] * len(batch_states)
+                for model_idx, indices in model_to_batch_indices.items():
+                    if not indices:
+                        continue
+
+                    model = self.population[model_idx]
+
+                    # Prepare tensors for this model's batch
+                    states_tensor = tf.convert_to_tensor(np.array([batch_states[i] for i in indices]), dtype=tf.float32)
+                    valid_moves_tensor = tf.constant([batch_valid_moves[i] for i in indices], dtype=tf.bool)
+
+                    # Get actions for the batch
+                    chosen_actions = model.choose_action_batch(states_tensor, valid_moves_tensor).numpy()
+
+                    # Store actions back in the correct batch order
+                    for i, action in zip(indices, chosen_actions):
+                        batch_actions[i] = action
+
+                # --- Apply actions to games ---
+                for i, game_idx in enumerate(batch_to_game_idx):
+                    action = batch_actions[i]
+                    game = games[game_idx]
+                    game.step(action)
+                    game_moves[game_idx] += 1
+
+                    # Update score improvement tracking
+                    new_score = game.score
+                    if new_score > current_scores[game_idx]:
+                        current_scores[game_idx] = new_score
+                        last_score_improvement[game_idx] = game_moves[game_idx]
+
+        # --- Aggregate results ---
+        for model_idx in range(population_size):
+            model_game_indices = [i for i, m_idx in enumerate(game_to_model_idx) if m_idx == model_idx]
+
+            total_score = sum(game_stats[i]['score'] for i in model_game_indices)
+            total_moves = sum(game_stats[i]['move_count'] for i in model_game_indices)
+            max_tile = max(game_stats[i]['max_tile'] for i in model_game_indices)
+            games_completed = sum(1 for i in model_game_indices if game_stats[i]['max_tile'] > 2) # A simple metric for completion
+
+            avg_score = total_score / games_per_agent
+            avg_moves = total_moves / games_per_agent
+
+            fitness = (
+                avg_score * 0.7 +
+                max_tile * 100 * 0.2 +
+                avg_moves * 0.1
+            )
+
+            final_results[model_idx] = {
+                'fitness': fitness,
+                'avg_score': avg_score,
+                'max_tile': max_tile,
+                'avg_moves': avg_moves,
+                'games_completed': games_completed,
+                'total_games': games_per_agent
+            }
+
+        print(f"Generation {self.generation} batched evaluation complete!")
+        return final_results
 
     def _update_training_stats(self, fitness_results: List[Dict]):
         """Update training statistics."""
@@ -584,8 +535,6 @@ def test_genetic_algorithm():
 
     # Run short training
     results = trainer.train(2)
-
-    trainer.shutdown()
 
     print("Genetic Algorithm test completed!")
     print(f"Best fitness: {results['best_metrics']['fitness']:.2f}")
