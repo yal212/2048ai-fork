@@ -141,7 +141,7 @@ class CNN2048:
             # If all valid moves have zero probability, assign uniform probability
             # This prevents division by zero and ensures a valid move is chosen
             num_valid_moves = tf.reduce_sum(tf.cast(valid_moves_tensor, dtype=tf.float32))
-            uniform_prob = 1.0 / num_valid_moves
+            uniform_prob = 1.0 / (num_valid_moves + 1e-9)
             # Create a tensor with uniform probabilities for valid moves
             final_probs = tf.ones_like(masked_probs) * valid_moves_mask * uniform_prob
         else:
