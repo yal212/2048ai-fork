@@ -308,7 +308,7 @@ class GeneticTrainer:
             total_score = sum(game_stats[i]['score'] for i in model_game_indices)
             total_moves = sum(game_stats[i]['move_count'] for i in model_game_indices)
             max_tile = max(game_stats[i]['max_tile'] for i in model_game_indices)
-            games_completed = sum(1 for i in model_game_indices if game_stats[i]['max_tile'] > 2) # A simple metric for completion
+            games_completed = sum(1 for i in model_game_indices if game_stats[i]['max_tile'] >= 2048) # A simple metric for completion
 
             avg_score = total_score / games_per_agent
             avg_moves = total_moves / games_per_agent

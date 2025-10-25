@@ -267,11 +267,6 @@ class TrainingManager:
         # Training summary
         self._print_training_summary()
 
-    def shutdown(self):
-        """Cleanly shuts down the trainer and its resources."""
-        if self.trainer:
-            self.trainer.shutdown()
-
     def _check_early_stopping(self) -> bool:
         """Check if early stopping criteria are met."""
         if not TRAINING_CONFIG['early_stopping']['enabled']:
@@ -402,8 +397,7 @@ def main():
         traceback.print_exc()
     finally:
         print("Training session ended.")
-        if trainer_manager:
-            trainer_manager.shutdown()
+
 
 
 if __name__ == "__main__":
