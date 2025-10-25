@@ -72,6 +72,16 @@ class CNN2048:
         self.model = model
         self._compile_model()
 
+        # --- Performance Optimization ---
+        # Create a tf.function for the prediction path. This compiles the
+        # model's forward pass into a static graph, dramatically speeding up
+        # inference compared to the standard model.predict() call, especially
+        # when called frequently for single predictions as in the game simulation.
+        self._predict_function = tf.function(
+            self.model,
+            input_signature=[tf.TensorSpec(shape=(1, *self.input_shape), dtype=tf.float32)]
+        )
+
     def _compile_model(self):
         """Compile the model with appropriate optimizer and loss."""
         # Note: For GA training, we won't use traditional compilation
@@ -85,23 +95,65 @@ class CNN2048:
 
     def predict(self, state: np.ndarray) -> np.ndarray:
         """
-        Predict action probabilities for given state.
+        Predict action probabilities for a given state using a compiled tf.function.
 
         Args:
-            state: Game state (n×n×1)
+            state: Game state (n×n×c)
 
         Returns:
             Action probabilities (4,) - [up, down, left, right]
         """
-        if len(state.shape) == 2:
-            # Add channel dimension if missing
+        # Ensure state has the correct shape (add batch dimension if needed)
+        if len(state.shape) != 4: # (batch, height, width, channels)
             state = state.reshape(1, *self.input_shape)
-        elif len(state.shape) == 3:
-            # Add batch dimension if missing
-            state = state.reshape(1, *state.shape)
 
-        predictions = self.model.predict(state, verbose=0)
-        return predictions[0]  # Return first (and only) prediction
+        # Convert to tensor and use the optimized tf.function
+        state_tensor = tf.convert_to_tensor(state, dtype=tf.float32)
+        predictions = self._predict_function(state_tensor)
+
+        # Return the numpy array for the first (and only) prediction in the batch
+        return predictions.numpy()[0]
+
+    @tf.function
+    def choose_action(self, state_tensor: tf.Tensor, valid_moves_tensor: tf.Tensor) -> tf.Tensor:
+        """
+        Chooses an action based on model prediction and valid moves.
+        This method is compiled into a TensorFlow graph for performance.
+
+        Args:
+            state_tensor: The game state as a TensorFlow tensor.
+            valid_moves_tensor: A boolean tensor indicating valid moves.
+
+        Returns:
+            The chosen action as a TensorFlow tensor.
+        """
+        # Get raw model predictions
+        action_probs = self.model(state_tensor)[0]  # Get the first prediction in the batch
+
+        # Create a mask for valid moves
+        valid_moves_mask = tf.cast(valid_moves_tensor, dtype=tf.float32)
+
+        # Apply the mask to filter out invalid move probabilities
+        masked_probs = action_probs * valid_moves_mask
+
+        # Check if the sum of masked probabilities is zero
+        if tf.reduce_sum(masked_probs) == 0:
+            # If all valid moves have zero probability, assign uniform probability
+            # This prevents division by zero and ensures a valid move is chosen
+            num_valid_moves = tf.reduce_sum(tf.cast(valid_moves_tensor, dtype=tf.float32))
+            uniform_prob = 1.0 / num_valid_moves
+            # Create a tensor with uniform probabilities for valid moves
+            final_probs = tf.ones_like(masked_probs) * valid_moves_mask * uniform_prob
+        else:
+            # Renormalize the probabilities of valid moves so they sum to 1
+            final_probs = masked_probs / tf.reduce_sum(masked_probs)
+
+        # Sample an action from the final probability distribution
+        # tf.random.categorical expects logits, so we pass the probabilities directly
+        # It returns a 2D tensor of shape [batch_size, num_samples], so we take [0, 0]
+        chosen_action = tf.random.categorical(tf.math.log([final_probs]), 1)[0, 0]
+
+        return chosen_action
 
     def get_weights(self) -> List[np.ndarray]:
         """

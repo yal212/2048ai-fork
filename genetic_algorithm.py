@@ -7,6 +7,7 @@ import multiprocessing as mp
 import random
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from typing import Dict, List, Optional, Tuple
+import tensorflow as tf
 
 import numpy as np
 from tqdm import tqdm
@@ -91,22 +92,14 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
             if not valid_moves:
                 break
 
-            # Get model prediction
-            action_probs = model.predict(state)
+            # --- Optimized Action Selection ---
+            # Convert state and valid moves to tensors for the compiled function
+            state_tensor = tf.convert_to_tensor(state.reshape(1, *state.shape), dtype=tf.float32)
+            valid_moves_tensor = tf.constant([i in valid_moves for i in range(4)], dtype=tf.bool)
 
-            # Choose action (filter to valid moves if needed)
-            if len(valid_moves) < 4:
-                valid_probs = np.array([action_probs[i] for i in valid_moves])
-                if np.sum(valid_probs) > 0:
-                    valid_probs = valid_probs / np.sum(valid_probs)  # Renormalize
-                else:
-                    # Assign uniform probability if all valid moves have zero probability
-                    valid_probs = np.ones(len(valid_moves)) / len(valid_moves)
-                action_idx = random.choices(
-                    range(len(valid_moves)), weights=valid_probs)[0]
-                action = valid_moves[action_idx]
-            else:
-                action = random.choices(range(4), weights=action_probs)[0]
+            # Use the optimized choose_action method
+            action_tensor = model.choose_action(state_tensor, valid_moves_tensor)
+            action = int(action_tensor.numpy())
 
             # Execute move
             state, reward, game_over, info = game.step(action)
