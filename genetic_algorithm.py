@@ -159,7 +159,7 @@ class GeneticTrainer:
         self.config = config or GA_CONFIG.copy()
         self.population: List[CNN2048] = []
         self.fitness_scores: List[float] = []
-        self.generation = 0
+        self.generation = 1
         self.best_fitness_history: List[float] = []
         self.avg_fitness_history: List[float] = []
 
@@ -228,7 +228,7 @@ class GeneticTrainer:
     def evaluate_population(self) -> List[Dict]:
         """
         Evaluate fitness for entire population.
-        Chooses the best evaluation strategy based on hardware (GPU vs CPU).
+        Chooses the evaluation strategy based on hardware (GPU vs CPU) and settings.
         """
         if self.use_gpu:
             results = self.evaluate_population_batched()
@@ -366,16 +366,14 @@ class GeneticTrainer:
 
                     # Check for termination conditions
                     if game.game_over or moves >= max_moves_per_game or (moves - last_score_improvement[game_idx] >= early_stop_moves):
-                        if game_stats[game_idx] is None:
-                            game_stats[game_idx] = game.get_game_stats()
-                            pbar.update(1)
+                        game_stats[game_idx] = game.get_game_stats()
+                        pbar.update(1)
                         continue
 
                     valid_moves = game.get_valid_moves()
                     if not valid_moves:
-                        if game_stats[game_idx] is None:
-                            game_stats[game_idx] = game.get_game_stats()
-                            pbar.update(1)
+                        game_stats[game_idx] = game.get_game_stats()
+                        pbar.update(1)
                         continue
 
                     # Add to batch for prediction
