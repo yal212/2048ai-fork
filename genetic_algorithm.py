@@ -208,12 +208,46 @@ class GeneticTrainer:
         self.use_multiprocessing = multiprocessing_config.get('enabled', True)
         self.num_workers = multiprocessing_config.get('num_workers')
         if self.num_workers is None:
-            self.num_workers = min(mp.cpu_count(), 8)
+            self.num_workers = min(mp.cpu_count(), 4)
+
+        self.executor: Optional[ProcessPoolExecutor] = None
+        if self.use_multiprocessing and self.num_workers > 0:
+            self._initialize_worker_pool()
 
         print(
             f"Initialized trainer with {self.num_workers} parallel workers (multiprocessing: {self.use_multiprocessing})")
 
         self._initialize_population()
+
+    def _initialize_worker_pool(self):
+        """Initializes the persistent worker pool."""
+        if not self.use_multiprocessing or self.num_workers <= 0:
+            return
+
+        try:
+            mp.set_start_method("spawn", force=True)
+            print("Multiprocessing start method set to 'spawn'.")
+        except RuntimeError as e:
+            print(f"Could not set start method: {e}")
+
+        # Get model config from a temporary model
+        # This is needed for the worker initializer
+        temp_model = CNN2048(get_model_input_shape())
+        initializer_args = (temp_model.config, temp_model.input_shape)
+
+        self.executor = ProcessPoolExecutor(
+            max_workers=self.num_workers,
+            initializer=worker_init,
+            initargs=initializer_args
+        )
+        print(f"Persistent worker pool with {self.num_workers} workers initialized.")
+
+    def shutdown(self):
+        """Shutdown the worker pool."""
+        if self.executor:
+            print("Shutting down worker pool...")
+            self.executor.shutdown()
+            self.executor = None
 
     def _initialize_population(self):
         """Initialize the population with random models."""
@@ -256,7 +290,7 @@ class GeneticTrainer:
         Returns:
             List of fitness dictionaries for each model
         """
-        if self.use_multiprocessing and self.num_workers > 1:
+        if self.use_multiprocessing and self.num_workers > 1 and self.executor:
             results = self.evaluate_population_parallel()
         else:
             results = self.evaluate_population_sequential()
@@ -298,7 +332,6 @@ class GeneticTrainer:
             f"Evaluating generation {self.generation} with {self.num_workers} parallel workers...")
 
         try:
-
             # Evaluation configuration
             eval_config = {
                 'games_per_agent': self.config['games_per_agent'],
@@ -307,42 +340,34 @@ class GeneticTrainer:
                 'early_stop_moves': self.config.get('early_stop_moves', 50)
             }
 
-            # Get model config from the first model in the population
-            # All models share the same architecture
-            first_model = self.population[0]
-            initializer_args = (first_model.config, first_model.input_shape)
+            # Submit all evaluation tasks
+            future_to_index = {
+                self.executor.submit(worker_evaluate, model.get_weights(), eval_config): i
+                for i, model in enumerate(self.population)
+            }
 
-            # Parallel evaluation
-            with ProcessPoolExecutor(
-                max_workers=self.num_workers,
-                initializer=worker_init,
-                initargs=initializer_args
-            ) as executor:
-                # Submit all evaluation tasks
-                future_to_index = {
-                    executor.submit(worker_evaluate, model.get_weights(), eval_config): i
-                    for i, model in enumerate(self.population)
-                }
+            # Collect results as they complete
+            results = [None] * len(self.population)
+            with tqdm(total=len(self.population), desc=f"Evaluating Generation {self.generation} (Parallel)") as pbar:
+                # A flag to ensure the initialization message is printed only once
+                workers_initialized_message_sent = False
+                for future in as_completed(future_to_index):
+                    if not workers_initialized_message_sent:
+                        pbar.write("All worker processes initialized and starting evaluation.")
+                        workers_initialized_message_sent = True
 
-                # Collect results as they complete
-                results = [None] * len(self.population)
-                with tqdm(total=len(self.population), desc=f"Evaluating Generation {self.generation} (Parallel)") as pbar:
-                    for i, future in enumerate(as_completed(future_to_index)):
-                        index = future_to_index[future]
-                        try:
-                            result = future.result()
-                            results[index] = result
-                        except Exception as e:
-                            pbar.write(f"Error evaluating model {index}: {e}")
-                            # Fallback to sequential evaluation for this model
-                            results[index] = self.evaluate_fitness(
-                                self.population[index])
-                        finally:
-                            pbar.update(1)
-                            if i == 0: # After the first worker is done, the init messages are done.
-                                pbar.write("All worker processes initialized.")
-
-
+                    index = future_to_index[future]
+                    try:
+                        result = future.result()
+                        results[index] = result
+                    except Exception as e:
+                        pbar.write(f"Error evaluating model {index}: {e}. This may be due to memory constraints.")
+                        pbar.write("Consider reducing 'num_workers' in your configuration if this persists.")
+                        # Fallback to sequential evaluation for this model
+                        pbar.write(f"Falling back to sequential evaluation for model {index}...")
+                        results[index] = self.evaluate_fitness(self.population[index])
+                    finally:
+                        pbar.update(1)
 
             print(f"Generation {self.generation} parallel evaluation complete!")
             return results
@@ -559,6 +584,8 @@ def test_genetic_algorithm():
 
     # Run short training
     results = trainer.train(2)
+
+    trainer.shutdown()
 
     print("Genetic Algorithm test completed!")
     print(f"Best fitness: {results['best_metrics']['fitness']:.2f}")
