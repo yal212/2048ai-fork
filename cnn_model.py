@@ -151,7 +151,7 @@ class CNN2048:
         # Sample an action from the final probability distribution
         # tf.random.categorical expects logits, so we pass the probabilities directly
         # It returns a 2D tensor of shape [batch_size, num_samples], so we take [0, 0]
-        chosen_action = tf.random.categorical(tf.math.log([final_probs]), 1)[0, 0]
+        chosen_action = tf.random.categorical(tf.math.log([final_probs + 1e-9]), 1)[0, 0]
 
         return chosen_action
 
