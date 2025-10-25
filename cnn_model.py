@@ -146,7 +146,7 @@ class CNN2048:
             final_probs = tf.ones_like(masked_probs) * valid_moves_mask * uniform_prob
         else:
             # Renormalize the probabilities of valid moves so they sum to 1
-            final_probs = masked_probs / tf.reduce_sum(masked_probs)
+            final_probs = masked_probs / (tf.reduce_sum(masked_probs) + 1e-9)
 
         # Sample an action from the final probability distribution
         # tf.random.categorical expects logits, so we pass the probabilities directly
