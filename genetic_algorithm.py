@@ -188,7 +188,7 @@ class GeneticTrainer:
         self.config = config or GA_CONFIG.copy()
         self.population: List[CNN2048] = []
         self.fitness_scores: List[float] = []
-        self.generation = 0
+        self.generation = 1
         self.best_fitness_history: List[float] = []
         self.avg_fitness_history: List[float] = []
 
