@@ -16,6 +16,45 @@ from config import GA_CONFIG, GAME_CONFIG, get_model_input_shape
 from game2048 import Game2048
 
 
+# --- Worker Initialization for Multiprocessing ---
+# These functions are defined at the top level to be pickleable.
+
+def worker_init(model_config, input_shape):
+    """
+    Initializer for each worker in the ProcessPoolExecutor.
+    Creates a single, reusable model instance per worker process.
+    """
+    global worker_model
+    # Suppress TensorFlow logs in worker processes
+    import os
+    import tensorflow as tf
+    os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'
+
+    # --- CRITICAL FIX ---
+    # Each worker process must configure its own GPU memory growth.
+    gpus = tf.config.list_physical_devices('GPU')
+    if gpus:
+        try:
+            # Enable memory growth for each GPU
+            for gpu in gpus:
+                tf.config.experimental.set_memory_growth(gpu, True)
+        except RuntimeError as e:
+            # Memory growth must be set before GPUs have been initialized
+            print(f"Worker {os.getpid()}: Error setting memory growth: {e}")
+    else:
+        # CPU-only mode optimization:
+        # Limit TensorFlow's internal parallelism to avoid thread oversubscription
+        # when using multiple worker processes. This is crucial for performance.
+        os.environ['OMP_NUM_THREADS'] = '1'
+        os.environ['TF_NUM_INTRAOP_THREADS'] = '1'
+        os.environ['TF_NUM_INTEROP_THREADS'] = '1'
+        tf.config.threading.set_intra_op_parallelism_threads(1)
+        tf.config.threading.set_inter_op_parallelism_threads(1)
+
+    from cnn_model import CNN2048
+    worker_model = CNN2048(input_shape=input_shape, config=model_config)
+
+
 def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_size: int = 4, early_stop_moves: int = 10) -> Dict:
     """
     Core evaluation logic for a model. Plays games and calculates fitness metrics.
@@ -81,7 +120,6 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
 
             # Early stopping: if no score improvement for early_stop_moves consecutive moves
             if moves - last_score_improvement >= early_stop_moves:
-                print(f"Early stopped after {moves} moves")
                 break
 
         # Collect game statistics
@@ -114,30 +152,21 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
     }
 
 
-def evaluate_model_parallel(model_data: Dict, eval_config: Dict) -> Dict:
+def worker_evaluate(weights: List[np.ndarray], eval_config: Dict) -> Dict:
     """
-    Evaluate a single model in a separate process for parallel processing.
+    The target function for worker processes. It uses the globally-scoped,
+    pre-initialized model to evaluate a set of weights.
 
     Args:
-        model_data: Dictionary containing model weights and configuration
+        weights: The model weights to evaluate.
         eval_config: Evaluation configuration (games_per_agent, max_moves, etc.)
 
     Returns:
         Dictionary with fitness metrics
     """
-    # Import inside function to avoid pickling issues
-    from cnn_model import CNN2048
-
-    # Recreate model from weights
-    model = CNN2048(
-        input_shape=model_data['input_shape'],
-        config=model_data['model_config']
-    )
-    model.set_weights(model_data['weights'])
-
-    # Use core evaluation logic
+    worker_model.set_weights(weights)
     return _evaluate_model_core(
-        model=model,
+        model=worker_model,
         num_games=eval_config['games_per_agent'],
         max_moves_per_game=eval_config['max_moves_per_game'],
         board_size=eval_config['board_size'],
@@ -276,15 +305,6 @@ class GeneticTrainer:
             f"Evaluating generation {self.generation} with {self.num_workers} parallel workers...")
 
         try:
-            # Prepare model data for parallel processing
-            model_data_list = []
-            for model in self.population:
-                model_data = {
-                    'weights': model.get_weights(),
-                    'input_shape': model.input_shape,
-                    'model_config': model.config
-                }
-                model_data_list.append(model_data)
 
             # Evaluation configuration
             eval_config = {
@@ -294,20 +314,27 @@ class GeneticTrainer:
                 'early_stop_moves': self.config.get('early_stop_moves', 50)
             }
 
-            # Parallel evaluation
-            fitness_results = []
+            # Get model config from the first model in the population
+            # All models share the same architecture
+            first_model = self.population[0]
+            initializer_args = (first_model.config, first_model.input_shape)
 
-            with ProcessPoolExecutor(max_workers=self.num_workers) as executor:
+            # Parallel evaluation
+            with ProcessPoolExecutor(
+                max_workers=self.num_workers,
+                initializer=worker_init,
+                initargs=initializer_args
+            ) as executor:
                 # Submit all evaluation tasks
                 future_to_index = {
-                    executor.submit(evaluate_model_parallel, model_data, eval_config): i
-                    for i, model_data in enumerate(model_data_list)
+                    executor.submit(worker_evaluate, model.get_weights(), eval_config): i
+                    for i, model in enumerate(self.population)
                 }
 
                 # Collect results as they complete
                 results = [None] * len(self.population)
                 with tqdm(total=len(self.population), desc=f"Evaluating Generation {self.generation} (Parallel)") as pbar:
-                    for future in as_completed(future_to_index):
+                    for i, future in enumerate(as_completed(future_to_index)):
                         index = future_to_index[future]
                         try:
                             result = future.result()
@@ -319,6 +346,10 @@ class GeneticTrainer:
                                 self.population[index])
                         finally:
                             pbar.update(1)
+                            if i == 0: # After the first worker is done, the init messages are done.
+                                pbar.write("All worker processes initialized.")
+
+
 
             print(f"Generation {self.generation} parallel evaluation complete!")
             return results
