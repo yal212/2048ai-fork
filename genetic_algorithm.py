@@ -9,6 +9,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
+import tensorflow as tf
 from tqdm import tqdm
 
 from cnn_model import CNN2048
@@ -52,22 +53,14 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
             if not valid_moves:
                 break
 
-            # Get model prediction
-            action_probs = model.predict(state)
+            # --- Optimized Action Selection ---
+            # Convert state and valid moves to tensors for the compiled function
+            state_tensor = tf.convert_to_tensor(state.reshape(1, *state.shape), dtype=tf.float32)
+            valid_moves_tensor = tf.constant([i in valid_moves for i in range(4)], dtype=tf.bool)
 
-            # Choose action (filter to valid moves if needed)
-            if len(valid_moves) < 4:
-                valid_probs = np.array([action_probs[i] for i in valid_moves])
-                if np.sum(valid_probs) > 0:
-                    valid_probs = valid_probs / np.sum(valid_probs)  # Renormalize
-                else:
-                    # Assign uniform probability if all valid moves have zero probability
-                    valid_probs = np.ones(len(valid_moves)) / len(valid_moves)
-                action_idx = random.choices(
-                    range(len(valid_moves)), weights=valid_probs)[0]
-                action = valid_moves[action_idx]
-            else:
-                action = random.choices(range(4), weights=action_probs)[0]
+            # Use the optimized choose_action method
+            action_tensor = model.choose_action(state_tensor, valid_moves_tensor)
+            action = int(action_tensor.numpy())
 
             # Execute move
             state, reward, game_over, info = game.step(action)
@@ -81,7 +74,7 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
 
             # Early stopping: if no score improvement for early_stop_moves consecutive moves
             if moves - last_score_improvement >= early_stop_moves:
-                print(f"Early stopped after {moves} moves")
+                # print(f"Early stopped after {moves} moves") # This can be noisy
                 break
 
         # Collect game statistics
@@ -166,7 +159,7 @@ class GeneticTrainer:
         self.config = config or GA_CONFIG.copy()
         self.population: List[CNN2048] = []
         self.fitness_scores: List[float] = []
-        self.generation = 0
+        self.generation = 1
         self.best_fitness_history: List[float] = []
         self.avg_fitness_history: List[float] = []
 
@@ -181,15 +174,20 @@ class GeneticTrainer:
             'population_diversity': []
         }
 
-        # Multiprocessing configuration
-        multiprocessing_config = self.config.get('multiprocessing', {})
-        self.use_multiprocessing = multiprocessing_config.get('enabled', True)
-        self.num_workers = multiprocessing_config.get('num_workers')
-        if self.num_workers is None:
-            self.num_workers = min(mp.cpu_count(), 8)
+        # --- GPU / Multiprocessing Configuration ---
+        self.use_gpu = bool(tf.config.list_physical_devices('GPU'))
+        if self.use_gpu:
+            print("GPU detected. Using batched evaluation for performance.")
+            self.use_multiprocessing = False
+        else:
+            print("No GPU detected. Falling back to multiprocessing for evaluation.")
+            multiprocessing_config = self.config.get('multiprocessing', {})
+            self.use_multiprocessing = multiprocessing_config.get('enabled', True)
+            self.num_workers = multiprocessing_config.get('num_workers')
+            if self.num_workers is None:
+                self.num_workers = min(mp.cpu_count(), 8)
+            print(f"Initialized trainer with {self.num_workers} parallel workers (multiprocessing: {self.use_multiprocessing})")
 
-        print(
-            f"Initialized trainer with {self.num_workers} parallel workers (multiprocessing: {self.use_multiprocessing})")
 
         self._initialize_population()
 
@@ -230,11 +228,11 @@ class GeneticTrainer:
     def evaluate_population(self) -> List[Dict]:
         """
         Evaluate fitness for entire population.
-
-        Returns:
-            List of fitness dictionaries for each model
+        Chooses the evaluation strategy based on hardware (GPU vs CPU) and settings.
         """
-        if self.use_multiprocessing and self.num_workers > 1:
+        if self.use_gpu:
+            results = self.evaluate_population_batched()
+        elif self.use_multiprocessing and self.num_workers > 1:
             results = self.evaluate_population_parallel()
         else:
             results = self.evaluate_population_sequential()
@@ -250,9 +248,6 @@ class GeneticTrainer:
     def evaluate_population_sequential(self) -> List[Dict]:
         """
         Evaluate fitness for entire population sequentially.
-
-        Returns:
-            List of fitness dictionaries for each model
         """
         print(f"Evaluating generation {self.generation} sequentially...")
 
@@ -262,18 +257,13 @@ class GeneticTrainer:
             fitness_results.append(result)
 
         print(f"Generation {self.generation} evaluation complete!")
-
         return fitness_results
 
     def evaluate_population_parallel(self) -> List[Dict]:
         """
         Evaluate fitness for entire population using multiprocessing.
-
-        Returns:
-            List of fitness dictionaries for each model
         """
-        print(
-            f"Evaluating generation {self.generation} with {self.num_workers} parallel workers...")
+        print(f"Evaluating generation {self.generation} with {self.num_workers} parallel workers...")
 
         try:
             # Prepare model data for parallel processing
@@ -295,17 +285,13 @@ class GeneticTrainer:
             }
 
             # Parallel evaluation
-            fitness_results = []
-
+            results = [None] * len(self.population)
             with ProcessPoolExecutor(max_workers=self.num_workers) as executor:
-                # Submit all evaluation tasks
                 future_to_index = {
-                    executor.submit(evaluate_model_parallel, model_data, eval_config): i
-                    for i, model_data in enumerate(model_data_list)
+                    executor.submit(evaluate_model_parallel, model_data, eval_config):
+                    i for i, model_data in enumerate(model_data_list)
                 }
 
-                # Collect results as they complete
-                results = [None] * len(self.population)
                 with tqdm(total=len(self.population), desc=f"Evaluating Generation {self.generation} (Parallel)") as pbar:
                     for future in as_completed(future_to_index):
                         index = future_to_index[future]
@@ -314,9 +300,8 @@ class GeneticTrainer:
                             results[index] = result
                         except Exception as e:
                             pbar.write(f"Error evaluating model {index}: {e}")
-                            # Fallback to sequential evaluation for this model
-                            results[index] = self.evaluate_fitness(
-                                self.population[index])
+                            # Fallback for safety
+                            results[index] = self.evaluate_fitness(self.population[index])
                         finally:
                             pbar.update(1)
 
@@ -330,6 +315,144 @@ class GeneticTrainer:
                 return self.evaluate_population_sequential()
             else:
                 raise
+
+    def evaluate_population_batched(self) -> List[Dict]:
+        """
+        Evaluate fitness for the entire population using batched inference.
+        This method is much more efficient on GPU than process-based parallelism.
+
+        Returns:
+            List of fitness dictionaries for each model.
+        """
+        print(f"Evaluating generation {self.generation} with batched inference...")
+
+        population_size = len(self.population)
+        games_per_agent = self.config['games_per_agent']
+        num_total_games = population_size * games_per_agent
+        board_size = GAME_CONFIG['board_size']
+        max_moves_per_game = self.config['max_moves_per_game']
+        early_stop_moves = self.config.get('early_stop_moves', 50)
+
+        # Create game instances
+        games = [Game2048(board_size=board_size) for _ in range(num_total_games)]
+        for game in games:
+            game.reset()
+
+        # Map each game to a model index
+        game_to_model_idx = [i for i in range(population_size) for _ in range(games_per_agent)]
+
+        # Game-specific tracking
+        active_game_indices = list(range(num_total_games))
+        game_moves = [0] * num_total_games
+        last_score_improvement = [0] * num_total_games
+        current_scores = [0] * num_total_games
+
+        # Final results storage
+        final_results = [None] * population_size
+        game_stats = [None] * num_total_games
+
+        with tqdm(total=num_total_games, desc=f"Evaluating Generation {self.generation} (Batched)") as pbar:
+            while active_game_indices:
+                # --- Collect states and valid moves from active games ---
+                batch_states = []
+                batch_valid_moves = []
+                # This maps the index within the batch to the original game index
+                batch_to_game_idx = []
+
+                next_active_game_indices = []
+                for game_idx in active_game_indices:
+                    game = games[game_idx]
+                    moves = game_moves[game_idx]
+
+                    # Check for termination conditions
+                    if game.game_over or moves >= max_moves_per_game or (moves - last_score_improvement[game_idx] >= early_stop_moves):
+                        game_stats[game_idx] = game.get_game_stats()
+                        pbar.update(1)
+                        continue
+
+                    valid_moves = game.get_valid_moves()
+                    if not valid_moves:
+                        game_stats[game_idx] = game.get_game_stats()
+                        pbar.update(1)
+                        continue
+
+                    # Add to batch for prediction
+                    batch_states.append(game.get_state())
+                    batch_valid_moves.append([i in valid_moves for i in range(4)])
+                    batch_to_game_idx.append(game_idx)
+                    next_active_game_indices.append(game_idx)
+
+                active_game_indices = next_active_game_indices
+                if not active_game_indices:
+                    break
+
+                # --- Group states by model for batched prediction ---
+                model_to_batch_indices: Dict[int, List[int]] = {i: [] for i in range(population_size)}
+                for i, game_idx in enumerate(batch_to_game_idx):
+                    model_idx = game_to_model_idx[game_idx]
+                    model_to_batch_indices[model_idx].append(i)
+
+                # --- Perform batched predictions ---
+                batch_actions = [0] * len(batch_states)
+                for model_idx, indices in model_to_batch_indices.items():
+                    if not indices:
+                        continue
+
+                    model = self.population[model_idx]
+
+                    # Prepare tensors for this model's batch
+                    states_tensor = tf.convert_to_tensor(np.array([batch_states[i] for i in indices]), dtype=tf.float32)
+                    valid_moves_tensor = tf.constant([batch_valid_moves[i] for i in indices], dtype=tf.bool)
+
+                    # Get actions for the batch
+                    chosen_actions = model.choose_action_batch(states_tensor, valid_moves_tensor).numpy()
+
+                    # Store actions back in the correct batch order
+                    for i, action in zip(indices, chosen_actions):
+                        batch_actions[i] = action
+
+                # --- Apply actions to games ---
+                for i, game_idx in enumerate(batch_to_game_idx):
+                    action = batch_actions[i]
+                    game = games[game_idx]
+                    game.step(action)
+                    game_moves[game_idx] += 1
+
+                    # Update score improvement tracking
+                    new_score = game.score
+                    if new_score > current_scores[game_idx]:
+                        current_scores[game_idx] = new_score
+                        last_score_improvement[game_idx] = game_moves[game_idx]
+
+        # --- Aggregate results ---
+        for model_idx in range(population_size):
+            model_game_indices = [i for i, m_idx in enumerate(game_to_model_idx) if m_idx == model_idx]
+
+            total_score = sum(game_stats[i]['score'] for i in model_game_indices)
+            total_moves = sum(game_stats[i]['move_count'] for i in model_game_indices)
+            max_tile = max(game_stats[i]['max_tile'] for i in model_game_indices)
+            games_completed = sum(1 for i in model_game_indices if game_stats[i]['max_tile'] >= 2048) # A simple metric for completion
+
+            avg_score = total_score / games_per_agent
+            avg_moves = total_moves / games_per_agent
+
+            fitness = (
+                avg_score * 0.7 +
+                max_tile * 100 * 0.2 +
+                avg_moves * 0.1
+            )
+
+            final_results[model_idx] = {
+                'fitness': fitness,
+                'avg_score': avg_score,
+                'max_tile': max_tile,
+                'avg_moves': avg_moves,
+                'games_completed': games_completed,
+                'total_games': games_per_agent
+            }
+
+        print(f"Generation {self.generation} batched evaluation complete!")
+        return final_results
 
     def _update_training_stats(self, fitness_results: List[Dict]):
         """Update training statistics."""
@@ -500,8 +623,7 @@ class GeneticTrainer:
             self.evaluate_population()
 
             # Print progress
-            if (gen + 1) % self.config.get('log_interval', 5) == 0:
-                self.print_generation_summary()
+            self.print_generation_summary()
 
         print("\nTraining completed!")
 

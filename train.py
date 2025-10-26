@@ -239,9 +239,9 @@ class TrainingManager:
         self.start_time = time.time()
 
         # Training loop
-        for generation in range(num_generations):
+        for generation_num in range(1, num_generations + 1):
             print(f"\n{'='*60}")
-            print(f"GENERATION {generation + 1}/{num_generations}")
+            print(f"GENERATION {generation_num}/{num_generations}")
             print(f"{'='*60}")
 
             # Evaluate current population
@@ -250,10 +250,10 @@ class TrainingManager:
             # Print generation summary
             self.trainer.print_generation_summary()
 
-            # Save checkpoint if needed
-            if (generation + 1) % TRAINING_CONFIG['save_interval'] == 0:
-                print(f"\nSaving checkpoint for generation {generation + 1}...")
-                self.save_checkpoint(generation + 1)
+            # Save checkpoint if needed (and always save the last one)
+            if generation_num % TRAINING_CONFIG['save_interval'] == 0 or generation_num == num_generations:
+                print(f"\nSaving checkpoint for generation {generation_num}...")
+                self.save_checkpoint(generation_num)
 
             # Check early stopping
             if self._check_early_stopping():
@@ -261,12 +261,8 @@ class TrainingManager:
                 break
 
             # Evolve to next generation (except for last generation)
-            if generation < num_generations - 1:
+            if generation_num < num_generations:
                 self.trainer.evolve_generation()
-
-        # Final checkpoint
-        print(f"\nSaving final checkpoint...")
-        self.save_checkpoint(self.trainer.generation)
 
         # Training summary
         self._print_training_summary()
@@ -401,6 +397,7 @@ def main():
         traceback.print_exc()
     finally:
         print("Training session ended.")
+
 
 
 if __name__ == "__main__":

@@ -72,6 +72,16 @@ class CNN2048:
         self.model = model
         self._compile_model()
 
+        # --- Performance Optimization ---
+        # Create a tf.function for the prediction path. This compiles the
+        # model's forward pass into a static graph, dramatically speeding up
+        # inference compared to the standard model.predict() call, especially
+        # when called frequently for single predictions as in the game simulation.
+        self._predict_function = tf.function(
+            self.model,
+            input_signature=[tf.TensorSpec(shape=(1, *self.input_shape), dtype=tf.float32)]
+        )
+
     def _compile_model(self):
         """Compile the model with appropriate optimizer and loss."""
         # Note: For GA training, we won't use traditional compilation
@@ -85,23 +95,87 @@ class CNN2048:
 
     def predict(self, state: np.ndarray) -> np.ndarray:
         """
-        Predict action probabilities for given state.
+        Predict action probabilities for a given state using a compiled tf.function.
 
         Args:
-            state: Game state (n×n×1)
+            state: Game state (n×n×c)
 
         Returns:
             Action probabilities (4,) - [up, down, left, right]
         """
-        if len(state.shape) == 2:
-            # Add channel dimension if missing
+        # Ensure state has the correct shape (add batch dimension if needed)
+        if len(state.shape) != 4: # (batch, height, width, channels)
             state = state.reshape(1, *self.input_shape)
-        elif len(state.shape) == 3:
-            # Add batch dimension if missing
-            state = state.reshape(1, *state.shape)
 
-        predictions = self.model.predict(state, verbose=0)
-        return predictions[0]  # Return first (and only) prediction
+        # Convert to tensor and use the optimized tf.function
+        state_tensor = tf.convert_to_tensor(state, dtype=tf.float32)
+        predictions = self._predict_function(state_tensor)
+
+        # Return the numpy array for the first (and only) prediction in the batch
+        return predictions.numpy()[0]
+
+    @tf.function(reduce_retracing=True)
+    def choose_action(self, state_tensor: tf.Tensor, valid_moves_tensor: tf.Tensor) -> tf.Tensor:
+        """
+        Chooses an action based on model prediction and valid moves for a single state.
+        This method is compiled into a TensorFlow graph for performance.
+
+        Args:
+            state_tensor: The game state as a TensorFlow tensor, with a batch dimension of 1.
+            valid_moves_tensor: A 1D boolean tensor indicating valid moves.
+
+        Returns:
+            The chosen action as a scalar TensorFlow tensor.
+        """
+        # state_tensor is expected to have a batch size of 1.
+        # We need to add a batch dimension to valid_moves_tensor to use the batch function.
+        valid_moves_tensors = tf.expand_dims(valid_moves_tensor, 0)
+
+        # Call the batch version and get the action for the single item.
+        chosen_actions = self.choose_action_batch(state_tensors=state_tensor, valid_moves_tensors=valid_moves_tensors)
+
+        return chosen_actions[0]
+
+    @tf.function(reduce_retracing=True)
+    def choose_action_batch(self, state_tensors: tf.Tensor, valid_moves_tensors: tf.Tensor) -> tf.Tensor:
+        """
+        Chooses an action for a batch of states based on model prediction and valid moves.
+        This method is compiled into a TensorFlow graph for performance.
+
+        Args:
+            state_tensors: A batch of game states as a TensorFlow tensor.
+            valid_moves_tensors: A boolean tensor for the batch of valid moves.
+
+        Returns:
+            A tensor of chosen actions for the batch.
+        """
+        # Get raw model predictions for the entire batch
+        action_probs_batch = self.model(state_tensors)
+
+        # Create a mask for valid moves
+        valid_moves_mask_batch = tf.cast(valid_moves_tensors, dtype=tf.float32)
+
+        # Apply the mask to filter out invalid move probabilities
+        masked_probs_batch = action_probs_batch * valid_moves_mask_batch
+
+        # Renormalize the probabilities of valid moves so they sum to 1 for each item in the batch
+        # Add a small epsilon to avoid division by zero
+        sum_masked_probs = tf.reduce_sum(masked_probs_batch, axis=1, keepdims=True)
+        final_probs_batch = masked_probs_batch / (sum_masked_probs + 1e-9)
+        
+        # For rows where the sum was zero (no valid moves had any probability), we should handle it.
+        # A simple way is to fall back to uniform probability over valid moves.
+        is_sum_zero = tf.reduce_sum(masked_probs_batch, axis=1) == 0
+        num_valid_moves = tf.reduce_sum(tf.cast(valid_moves_tensors, dtype=tf.float32), axis=1)
+        uniform_prob = 1.0 / (num_valid_moves + 1e-9)
+        uniform_probs_batch = tf.ones_like(masked_probs_batch) * valid_moves_mask_batch * tf.expand_dims(uniform_prob, axis=1)
+        
+        final_probs_batch = tf.where(tf.expand_dims(is_sum_zero, axis=1), uniform_probs_batch, final_probs_batch)
+
+        # Sample an action for each item in the batch from the final probability distribution
+        chosen_actions = tf.random.categorical(tf.math.log(final_probs_batch + 1e-9), 1)[:, 0]
+
+        return chosen_actions
 
     def get_weights(self) -> List[np.ndarray]:
         """
