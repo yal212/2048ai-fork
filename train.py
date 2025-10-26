@@ -377,13 +377,17 @@ def main():
             if loaded_config:
                 config_dict.update(loaded_config)
 
-    load_config(args.ga_config, 'ga', GA_CONFIG)
-    load_config(args.reward_config, 'reward', REWARD_CONFIG)
-    load_config(args.training_config, 'training', TRAINING_CONFIG)
-    load_config(args.game_config, 'game', GAME_CONFIG)
-    load_config(args.model_config, 'model', MODEL_CONFIG)
-    load_config(args.multiprocessing_config, 'multiprocessing', MULTIPROCESSING_CONFIG)
-    load_config(args.data_config, 'data', DATA_CONFIG)
+    configs_to_load = [
+        (args.ga_config, 'ga', GA_CONFIG),
+        (args.reward_config, 'reward', REWARD_CONFIG),
+        (args.training_config, 'training', TRAINING_CONFIG),
+        (args.game_config, 'game', GAME_CONFIG),
+        (args.model_config, 'model', MODEL_CONFIG),
+        (args.multiprocessing_config, 'multiprocessing', MULTIPROCESSING_CONFIG),
+        (args.data_config, 'data', DATA_CONFIG),
+    ]
+    for config_name, config_type, config_dict in configs_to_load:
+        load_config(config_name, config_type, config_dict)
 
 
     # Prepare config overrides
