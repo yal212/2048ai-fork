@@ -1,3 +1,8 @@
+"""
+Main training script for AI 2048 game
+Orchestrates genetic algorithm training with comprehensive data logging.
+"""
+
 import tensorflow as tf
 import os
 import sys
@@ -366,7 +371,7 @@ def main():
             spec = importlib.util.spec_from_file_location(f"{config_type}_config_module", config_path)
             config_module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(config_module)
-            
+
             # Get the config dictionary from the loaded module
             loaded_config = getattr(config_module, f"{config_type.upper()}_CONFIG", None)
             if loaded_config:
@@ -398,6 +403,7 @@ def main():
         config_overrides.setdefault('ga_config', {})['reward_type'] = args.reward_type
 
     # Multiprocessing overrides
+    from config import MULTIPROCESSING_CONFIG
     if args.workers is not None or args.no_multiprocessing:
         # Get current multiprocessing config or default
         mp_config = config_overrides.setdefault('ga_config', {}).get('multiprocessing', MULTIPROCESSING_CONFIG.copy())
