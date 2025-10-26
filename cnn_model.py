@@ -117,43 +117,24 @@ class CNN2048:
     @tf.function(reduce_retracing=True)
     def choose_action(self, state_tensor: tf.Tensor, valid_moves_tensor: tf.Tensor) -> tf.Tensor:
         """
-        Chooses an action based on model prediction and valid moves.
+        Chooses an action based on model prediction and valid moves for a single state.
         This method is compiled into a TensorFlow graph for performance.
 
         Args:
-            state_tensor: The game state as a TensorFlow tensor.
-            valid_moves_tensor: A boolean tensor indicating valid moves.
+            state_tensor: The game state as a TensorFlow tensor, with a batch dimension of 1.
+            valid_moves_tensor: A 1D boolean tensor indicating valid moves.
 
         Returns:
-            The chosen action as a TensorFlow tensor.
+            The chosen action as a scalar TensorFlow tensor.
         """
-        # Get raw model predictions
-        action_probs = self.model(state_tensor)[0]  # Get the first prediction in the batch
+        # state_tensor is expected to have a batch size of 1.
+        # We need to add a batch dimension to valid_moves_tensor to use the batch function.
+        valid_moves_tensors = tf.expand_dims(valid_moves_tensor, 0)
 
-        # Create a mask for valid moves
-        valid_moves_mask = tf.cast(valid_moves_tensor, dtype=tf.float32)
+        # Call the batch version and get the action for the single item.
+        chosen_actions = self.choose_action_batch(state_tensors=state_tensor, valid_moves_tensors=valid_moves_tensors)
 
-        # Apply the mask to filter out invalid move probabilities
-        masked_probs = action_probs * valid_moves_mask
-
-        # Check if the sum of masked probabilities is zero
-        if tf.reduce_sum(masked_probs) == 0:
-            # If all valid moves have zero probability, assign uniform probability
-            # This prevents division by zero and ensures a valid move is chosen
-            num_valid_moves = tf.reduce_sum(tf.cast(valid_moves_tensor, dtype=tf.float32))
-            uniform_prob = 1.0 / (num_valid_moves + 1e-9)
-            # Create a tensor with uniform probabilities for valid moves
-            final_probs = tf.ones_like(masked_probs) * valid_moves_mask * uniform_prob
-        else:
-            # Renormalize the probabilities of valid moves so they sum to 1
-            final_probs = masked_probs / (tf.reduce_sum(masked_probs) + 1e-9)
-
-        # Sample an action from the final probability distribution
-        # tf.random.categorical expects logits, so we pass the probabilities directly
-        # It returns a 2D tensor of shape [batch_size, num_samples], so we take [0, 0]
-        chosen_action = tf.random.categorical(tf.math.log([final_probs + 1e-9]), 1)[0, 0]
-
-        return chosen_action
+        return chosen_actions[0]
 
     @tf.function(reduce_retracing=True)
     def choose_action_batch(self, state_tensors: tf.Tensor, valid_moves_tensors: tf.Tensor) -> tf.Tensor:
