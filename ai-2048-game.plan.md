@@ -120,6 +120,8 @@ ai2048/
 - [x] Create requirements.txt and README.md with setup instructions and improvement suggestions
 
 - [x] Add early stop in evaluation.
-keep parent
+- [x] keep parent
 continue train on population
 custom config/reward/fitness function pack
+negative reward on invalid move
+版面大小固定象限
