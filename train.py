@@ -12,7 +12,10 @@ import random
 import numpy as np
 import multiprocessing as mp
 from typing import Dict, List, Optional
-from config import GA_CONFIG, TRAINING_CONFIG, GAME_CONFIG, print_config
+from config import (
+    GA_CONFIG, TRAINING_CONFIG, GAME_CONFIG, REWARD_CONFIG,
+    MODEL_CONFIG, MULTIPROCESSING_CONFIG, DATA_CONFIG, print_config
+)
 from genetic_algorithm import GeneticTrainer
 from game2048 import Game2048
 from utils import (
@@ -330,6 +333,16 @@ def main():
 
     parser = argparse.ArgumentParser(description='Train AI 2048 with Genetic Algorithm')
 
+    # Config arguments
+    parser.add_argument('--ga-config', type=str, help='Name of the GA config file in configs/ga folder')
+    parser.add_argument('--reward-config', type=str, help='Name of the reward config file in configs/reward folder')
+    parser.add_argument('--training-config', type=str, help='Name of the training config file in configs/training folder')
+    parser.add_argument('--game-config', type=str, help='Name of the game config file in configs/game folder')
+    parser.add_argument('--model-config', type=str, help='Name of the model config file in configs/model folder')
+    parser.add_argument('--multiprocessing-config', type=str, help='Name of the multiprocessing config file in configs/multiprocessing folder')
+    parser.add_argument('--data-config', type=str, help='Name of the data config file in configs/data folder')
+
+
     parser.add_argument('--experiment', type=str, help='Experiment name')
     parser.add_argument('--generations', type=int, help='Number of generations to train')
     parser.add_argument('--population', type=int, help='Population size')
@@ -346,6 +359,36 @@ def main():
                         help='Disable multiprocessing (use sequential evaluation)')
 
     args = parser.parse_args()
+
+    def load_config(config_name, config_type, config_dict):
+        if config_name:
+            config_path = os.path.join('configs', config_type, config_name)
+            if not os.path.exists(config_path):
+                print(f"Error: Config file not found at {config_path}")
+                sys.exit(1)
+
+            import importlib.util
+            spec = importlib.util.spec_from_file_location(f"{config_type}_config_module", config_path)
+            config_module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(config_module)
+
+            # Get the config dictionary from the loaded module
+            loaded_config = getattr(config_module, f"{config_type.upper()}_CONFIG", None)
+            if loaded_config:
+                config_dict.update(loaded_config)
+
+    configs_to_load = [
+        (args.ga_config, 'ga', GA_CONFIG),
+        (args.reward_config, 'reward', REWARD_CONFIG),
+        (args.training_config, 'training', TRAINING_CONFIG),
+        (args.game_config, 'game', GAME_CONFIG),
+        (args.model_config, 'model', MODEL_CONFIG),
+        (args.multiprocessing_config, 'multiprocessing', MULTIPROCESSING_CONFIG),
+        (args.data_config, 'data', DATA_CONFIG),
+    ]
+    for config_name, config_type, config_dict in configs_to_load:
+        load_config(config_name, config_type, config_dict)
+
 
     # Prepare config overrides
     config_overrides = {}
