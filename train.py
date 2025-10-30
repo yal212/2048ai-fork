@@ -326,6 +326,24 @@ class TrainingManager:
         print(f"{'='*60}")
 
 
+def load_config(config_name, config_type, config_dict):
+    if config_name:
+        config_path = os.path.join('configs', config_type, config_name)
+        if not os.path.exists(config_path):
+            print(f"Error: Config file not found at {config_path}")
+            sys.exit(1)
+
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(f"{config_type}_config_module", config_path)
+        config_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(config_module)
+
+        # Get the config dictionary from the loaded module
+        loaded_config = getattr(config_module, f"{config_type.upper()}_CONFIG", None)
+        if loaded_config:
+            config_dict.update(loaded_config)
+
+
 def main():
     """Main function for training script."""
     # Verify GPU support at the start
@@ -360,23 +378,6 @@ def main():
 
     args = parser.parse_args()
 
-    def load_config(config_name, config_type, config_dict):
-        if config_name:
-            config_path = os.path.join('configs', config_type, config_name)
-            if not os.path.exists(config_path):
-                print(f"Error: Config file not found at {config_path}")
-                sys.exit(1)
-
-            import importlib.util
-            spec = importlib.util.spec_from_file_location(f"{config_type}_config_module", config_path)
-            config_module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(config_module)
-
-            # Get the config dictionary from the loaded module
-            loaded_config = getattr(config_module, f"{config_type.upper()}_CONFIG", None)
-            if loaded_config:
-                config_dict.update(loaded_config)
-
     configs_to_load = [
         (args.ga_config, 'ga', GA_CONFIG),
         (args.reward_config, 'reward', REWARD_CONFIG),
@@ -389,6 +390,8 @@ def main():
     for config_name, config_type, config_dict in configs_to_load:
         load_config(config_name, config_type, config_dict)
 
+    # Re-establish config dependencies to ensure consistency
+    GA_CONFIG['multiprocessing'] = MULTIPROCESSING_CONFIG
 
     # Prepare config overrides
     config_overrides = {}
@@ -407,7 +410,6 @@ def main():
         config_overrides.setdefault('ga_config', {})['reward_type'] = args.reward_type
 
     # Multiprocessing overrides
-    from config import MULTIPROCESSING_CONFIG
     if args.workers is not None or args.no_multiprocessing:
         # Get current multiprocessing config or default
         mp_config = config_overrides.setdefault('ga_config', {}).get('multiprocessing', MULTIPROCESSING_CONFIG.copy())
