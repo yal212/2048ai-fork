@@ -121,7 +121,6 @@ class TrainingManager:
             model_info = self.trainer.population[0].get_model_info()
             config_summary['model_params'] = model_info['total_params']
 
-
         print(f"\nExperiment Configuration:")
         for key, value in config_summary.items():
             print(f"  {key}: {value}")
