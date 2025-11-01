@@ -234,14 +234,13 @@ class Game2048:
             np.rot90(board[2:4, 2:4], 2)  # Bottom-right
         ]
 
+        w_np = np.array(w)
         for i, quad in enumerate(quadrants):
-            score = 0.0
-            for r in range(2):
-                for c in range(2):
-                    tile_value = quad[r, c]
-                    if tile_value > 0:
-                        score += math.log2(tile_value) * w[r][c]
-            scores[i] = score
+            log_quad = np.zeros_like(quad, dtype=float)
+            non_zero_mask = quad > 0
+            log_quad[non_zero_mask] = np.log2(quad[non_zero_mask])
+            scores[i] = np.sum(log_quad * w_np)
+
         return scores
 
     def _transform_board(self, board: np.ndarray) -> np.ndarray:
@@ -249,13 +248,16 @@ class Game2048:
         quadrant_scores = self._get_quadrant_scores(board)
         best_quadrant_index = np.argmax(quadrant_scores)
 
-        if best_quadrant_index == 1:  # Top-right is best
-            return np.rot90(board, k=3)  # Rotate -90 degrees
-        elif best_quadrant_index == 2:  # Bottom-left is best
-            return np.rot90(board, k=1)  # Rotate 90 degrees
-        elif best_quadrant_index == 3:  # Bottom-right is best
-            return np.rot90(board, k=2)  # Rotate 180 degrees
-        
+        rotations = {
+            1: 3,  # Top-right is best -> Rotate -90 degrees
+            2: 1,  # Bottom-left is best -> Rotate 90 degrees
+            3: 2,  # Bottom-right is best -> Rotate 180 degrees
+        }
+        k = rotations.get(best_quadrant_index)
+
+        if k is not None:
+            return np.rot90(board, k=k)
+
         # If top-left is best (index 0), no rotation needed
         return board
 
