@@ -127,24 +127,35 @@ def _make_serializable(obj: Any) -> Any:
 
 def save_training_metrics(metrics: Dict, filepath: str):
     """
-    Save training metrics to CSV file. Appends if file exists.
+    Save training metrics to CSV file.
 
     Args:
-        metrics: Dictionary of training metrics for a single generation.
+        metrics: Dictionary of training metrics
         filepath: Path to save the CSV
     """
     ensure_dir(os.path.dirname(filepath))
-    file_exists = os.path.isfile(filepath)
 
-    # Get the last row of metrics
-    last_metrics = {key: value[-1] for key, value in metrics.items()}
-    fieldnames = sorted(last_metrics.keys())
+    # Ensure all lists have same length
+    max_length = max(len(v) for v in metrics.values() if isinstance(v, list))
 
-    with open(filepath, 'a', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        if not file_exists:
-            writer.writeheader()
-        writer.writerow(last_metrics)
+    # Pad shorter lists with None
+    padded_metrics = {}
+    for key, value in metrics.items():
+        if isinstance(value, list):
+            padded_metrics[key] = value + [None] * (max_length - len(value))
+        else:
+            padded_metrics[key] = value
+
+    # Write CSV
+    with open(filepath, 'w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=metrics.keys())
+        writer.writeheader()
+
+        # Write rows
+        for i in range(max_length):
+            row = {key: (value[i] if isinstance(value, list) else value)
+                   for key, value in padded_metrics.items()}
+            writer.writerow(row)
 
     print(f"Training metrics saved to: {filepath}")
 
@@ -192,27 +203,26 @@ def save_generation_data(generation: int, best_model, best_games: List[Dict],
         generation: Generation number
         best_model: Best performing model
         best_games: List of best games played
-        metrics: Training metrics
+        metrics: Training metrics of multiple generations
         save_dir: Directory to save data (defaults to config)
     """
     save_dir = save_dir or DATA_CONFIG['save_dir']
-    timestamp = get_timestamp()
 
     # Save model weights
     if DATA_CONFIG['save_models'] and best_model:
-        model_path = os.path.join(save_dir, f"generation_{generation:04d}_model_{timestamp}.pkl")
+        model_path = os.path.join(save_dir, f"generation_{generation:04d}_model.pkl")
         save_model_weights(best_model, model_path)
 
     # Save best games
     if DATA_CONFIG['save_games'] and best_games:
         # Limit number of games to save
         games_to_save = best_games[:DATA_CONFIG['max_games_to_save']]
-        games_path = os.path.join(save_dir, f"generation_{generation:04d}_games_{timestamp}.json")
+        games_path = os.path.join(save_dir, f"generation_{generation:04d}_games.json")
         save_game_data(games_to_save, games_path)
 
     # Save metrics
     if DATA_CONFIG['save_metrics'] and metrics:
-        metrics_path = os.path.join(save_dir, "metrics.csv")
+        metrics_path = os.path.join(save_dir, f"generation_performence_metrics.csv")
         save_training_metrics(metrics, metrics_path)
 
 
