@@ -219,7 +219,7 @@ class ReplayManager:
 
         game_files = []
         for file in os.listdir(experiment_dir):
-            if file.endswith('_games_') and file.endswith('.json'):
+            if '_games_' in file and file.endswith('.json'):
                 game_files.append(os.path.join(experiment_dir, file))
 
         return sorted(game_files)

@@ -127,35 +127,24 @@ def _make_serializable(obj: Any) -> Any:
 
 def save_training_metrics(metrics: Dict, filepath: str):
     """
-    Save training metrics to CSV file.
+    Save training metrics to CSV file. Appends if file exists.
 
     Args:
-        metrics: Dictionary of training metrics
+        metrics: Dictionary of training metrics for a single generation.
         filepath: Path to save the CSV
     """
     ensure_dir(os.path.dirname(filepath))
+    file_exists = os.path.isfile(filepath)
 
-    # Ensure all lists have same length
-    max_length = max(len(v) for v in metrics.values() if isinstance(v, list))
+    # Get the last row of metrics
+    last_metrics = {key: value[-1] for key, value in metrics.items()}
+    fieldnames = sorted(last_metrics.keys())
 
-    # Pad shorter lists with None
-    padded_metrics = {}
-    for key, value in metrics.items():
-        if isinstance(value, list):
-            padded_metrics[key] = value + [None] * (max_length - len(value))
-        else:
-            padded_metrics[key] = value
-
-    # Write CSV
-    with open(filepath, 'w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=metrics.keys())
-        writer.writeheader()
-
-        # Write rows
-        for i in range(max_length):
-            row = {key: (value[i] if isinstance(value, list) else value)
-                   for key, value in padded_metrics.items()}
-            writer.writerow(row)
+    with open(filepath, 'a', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        if not file_exists:
+            writer.writeheader()
+        writer.writerow(last_metrics)
 
     print(f"Training metrics saved to: {filepath}")
 
@@ -223,7 +212,7 @@ def save_generation_data(generation: int, best_model, best_games: List[Dict],
 
     # Save metrics
     if DATA_CONFIG['save_metrics'] and metrics:
-        metrics_path = os.path.join(save_dir, f"generation_{generation:04d}_metrics_{timestamp}.csv")
+        metrics_path = os.path.join(save_dir, "metrics.csv")
         save_training_metrics(metrics, metrics_path)
 
 
