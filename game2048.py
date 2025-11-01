@@ -224,7 +224,7 @@ class Game2048:
             return scores
 
         # The weight mask for a 2x2 quadrant.
-        w = [[1.1, 1.0], [1.0, 0.9]]
+        w_np = np.array([[1.1, 1.0], [1.0, 0.9]])
 
         # Orient each quadrant so the board corner is top-left.
         quadrants = [
@@ -234,7 +234,6 @@ class Game2048:
             np.rot90(board[2:4, 2:4], 2)  # Bottom-right
         ]
 
-        w_np = np.array(w)
         for i, quad in enumerate(quadrants):
             log_quad = np.zeros_like(quad, dtype=float)
             non_zero_mask = quad > 0
