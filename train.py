@@ -106,7 +106,7 @@ class TrainingManager:
         print_config()
 
         # Save initial configuration
-        config_summary={
+        config_summary = {
             'experiment_name': self.experiment_name,
             'start_time': get_timestamp(),
             'board_size': GAME_CONFIG['board_size'],
