@@ -12,4 +12,5 @@ GA_CONFIG = {
     'max_moves_per_game': 1000,
     'early_stop_moves': 10,
     'multiprocessing': MULTIPROCESSING_CONFIG,
+    'use_board_transform': True,
 }
