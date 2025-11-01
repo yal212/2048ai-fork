@@ -7,7 +7,7 @@ import numpy as np
 import random
 import math
 from typing import Tuple, Optional, List
-from config import GAME_CONFIG, REWARD_CONFIG, get_reward_function
+from config import GAME_CONFIG, REWARD_CONFIG, GA_CONFIG, get_reward_function
 
 
 class Game2048:
@@ -111,7 +111,7 @@ class Game2048:
         self.move_count += 1
 
         # Transform board to canonical representation
-        if self.board_size == 4:
+        if self.board_size == 4 and GA_CONFIG.get('use_board_transform', False):
             self.board = self._transform_board(self.board)
 
         # Calculate reward
