@@ -105,14 +105,8 @@ class TrainingManager:
         # Print configuration
         print_config()
 
-        config_summary = {}
-        # Get model info
-        if self.trainer.population:
-            model_info = self.trainer.population[0].get_model_info()
-            config_summary['model_params'] = model_info['total_params']
-
         # Save initial configuration
-        config_summary.update({
+        config_summary={
             'experiment_name': self.experiment_name,
             'start_time': get_timestamp(),
             'board_size': GAME_CONFIG['board_size'],
@@ -120,7 +114,13 @@ class TrainingManager:
             'generations': GA_CONFIG['generations'],
             'games_per_agent': GA_CONFIG['games_per_agent'],
             'reward_type': GA_CONFIG.get('reward_type', 'score')
-        })
+        }
+
+        # Get model info
+        if self.trainer.population:
+            model_info = self.trainer.population[0].get_model_info()
+            config_summary['model_params'] = model_info['total_params']
+
 
         print(f"\nExperiment Configuration:")
         for key, value in config_summary.items():
