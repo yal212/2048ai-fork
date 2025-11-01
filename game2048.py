@@ -253,13 +253,8 @@ class Game2048:
             2: 1,  # Bottom-left is best -> Rotate 90 degrees
             3: 2,  # Bottom-right is best -> Rotate 180 degrees
         }
-        k = rotations.get(best_quadrant_index)
-
-        if k is not None:
-            return np.rot90(board, k=k)
-
-        # If top-left is best (index 0), no rotation needed
-        return board
+        k = rotations.get(best_quadrant_index, 0)
+        return np.rot90(board, k=k)
 
     def _is_game_over(self) -> bool:
         """Check if the game is over (no valid moves)."""
