@@ -5,6 +5,7 @@ Implements the game logic with customizable n×n board size and scoring system.
 
 import numpy as np
 import random
+import math
 from typing import Tuple, Optional, List
 from config import GAME_CONFIG, REWARD_CONFIG, get_reward_function
 
@@ -109,6 +110,10 @@ class Game2048:
         self._add_random_tile()
         self.move_count += 1
 
+        # Transform board to canonical representation
+        if self.board_size == 4:
+            self.board = self._transform_board(self.board)
+
         # Calculate reward
         score_diff = self.score - prev_score
         reward = self.reward_function(score_diff, self.max_tile, self.game_over, tiles_combined)
@@ -211,6 +216,48 @@ class Game2048:
             # 90% chance for 2, 10% chance for 4
             value = 2 if random.random() < 0.9 else 4
             self.board[row, col] = value
+
+    def _get_quadrant_scores(self, board: np.ndarray) -> list[float]:
+        """Calculates the score for each of the four quadrants."""
+        scores = [0.0, 0.0, 0.0, 0.0]
+        if self.board_size != 4:
+            return scores
+
+        # The weight mask for a 2x2 quadrant.
+        w = [[1.1, 1.0], [1.0, 0.9]]
+
+        # Orient each quadrant so the board corner is top-left.
+        quadrants = [
+            board[0:2, 0:2],              # Top-left
+            np.fliplr(board[0:2, 2:4]),   # Top-right
+            np.flipud(board[2:4, 0:2]),   # Bottom-left
+            np.rot90(board[2:4, 2:4], 2)  # Bottom-right
+        ]
+
+        for i, quad in enumerate(quadrants):
+            score = 0.0
+            for r in range(2):
+                for c in range(2):
+                    tile_value = quad[r, c]
+                    if tile_value > 0:
+                        score += math.log2(tile_value) * w[r][c]
+            scores[i] = score
+        return scores
+
+    def _transform_board(self, board: np.ndarray) -> np.ndarray:
+        """Rotates the board to move the highest-scoring quadrant to the top-left."""
+        quadrant_scores = self._get_quadrant_scores(board)
+        best_quadrant_index = np.argmax(quadrant_scores)
+
+        if best_quadrant_index == 1:  # Top-right is best
+            return np.rot90(board, k=3)  # Rotate -90 degrees
+        elif best_quadrant_index == 2:  # Bottom-left is best
+            return np.rot90(board, k=1)  # Rotate 90 degrees
+        elif best_quadrant_index == 3:  # Bottom-right is best
+            return np.rot90(board, k=2)  # Rotate 180 degrees
+        
+        # If top-left is best (index 0), no rotation needed
+        return board
 
     def _is_game_over(self) -> bool:
         """Check if the game is over (no valid moves)."""
