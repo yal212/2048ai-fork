@@ -235,9 +235,7 @@ class Game2048:
         ]
 
         for i, quad in enumerate(quadrants):
-            log_quad = np.zeros_like(quad, dtype=float)
-            non_zero_mask = quad > 0
-            log_quad[non_zero_mask] = np.log2(quad[non_zero_mask])
+            log_quad = np.log2(quad, out=np.zeros_like(quad, dtype=float), where=quad > 0)
             scores[i] = np.sum(log_quad * w_np)
 
         return scores
