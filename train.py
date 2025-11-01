@@ -116,6 +116,11 @@ class TrainingManager:
             'reward_type': GA_CONFIG.get('reward_type', 'score')
         }
 
+        # Get model info
+        if self.trainer.population:
+            model_info = self.trainer.population[0].get_model_info()
+            config_summary['model_params'] = model_info['total_params']
+
         print(f"\nExperiment Configuration:")
         for key, value in config_summary.items():
             print(f"  {key}: {value}")
