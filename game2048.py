@@ -3,9 +3,11 @@ Core 2048 Game Environment
 Implements the game logic with customizable n×n board size and scoring system.
 """
 
+from numpy import dtype, ndarray
+from numpy._typing._shape import _AnyShape
 import numpy as np
 import random
-from typing import Tuple, Optional, List
+from typing import Any, Tuple, Optional, List
 from config import GAME_CONFIG, REWARD_CONFIG, GA_CONFIG, get_reward_function
 
 
@@ -111,7 +113,7 @@ class Game2048:
 
         # Transform board to canonical representation
         if self.board_size == 4 and GA_CONFIG.get('use_board_transform', False):
-            self.board = self._transform_board(self.board)
+            self.board, has_rotated = self._transform_board(self.board)
 
         # Calculate reward
         score_diff = self.score - prev_score
@@ -126,7 +128,8 @@ class Game2048:
             'score_diff': score_diff,
             'tiles_combined': tiles_combined,
             'max_tile': self.max_tile,
-            'move_count': self.move_count
+            'move_count': self.move_count,
+            "has_rotated": has_rotated
         }
         self.move_history.append(move_info)
 
@@ -234,7 +237,8 @@ class Game2048:
         ]
 
         for i, quad in enumerate(quadrants):
-            log_quad = np.log2(quad, out=np.zeros_like(quad, dtype=float), where=quad > 0)
+            save_quad = np.where(quad == 0, 1, quad)
+            log_quad = np.log2(save_quad)
             scores[i] = np.sum(log_quad * w_np)
 
         return scores
@@ -245,12 +249,12 @@ class Game2048:
         best_quadrant_index = np.argmax(quadrant_scores)
 
         rotations = {
-            1: 3,  # Top-right is best -> Rotate -90 degrees
-            2: 1,  # Bottom-left is best -> Rotate 90 degrees
+            1: 1,  # Top-right is best -> Rotate 90 degrees
+            2: 3,  # Bottom-left is best -> Rotate -90 degrees
             3: 2,  # Bottom-right is best -> Rotate 180 degrees
         }
         k = rotations.get(best_quadrant_index, 0)
-        return np.rot90(board, k=k)
+        return np.rot90(board, k=k), k!=0
 
     def _is_game_over(self) -> bool:
         """Check if the game is over (no valid moves)."""
