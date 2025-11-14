@@ -189,6 +189,8 @@ class TrainingManager:
                 move_history.append({
                     'action': action,
                     'reward': reward,
+                    'has_rotated': info.get('has_rotated', False),
+                    'quadrant_scores': info.get('quadrant_scores', []),
                     'info': info
                 })
                 moves += 1

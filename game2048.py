@@ -112,8 +112,10 @@ class Game2048:
         self.move_count += 1
 
         # Transform board to canonical representation
+        has_rotated = False
+        quadrant_scores = None
         if self.board_size == 4 and GA_CONFIG.get('use_board_transform', False):
-            self.board, has_rotated = self._transform_board(self.board)
+            self.board, has_rotated, quadrant_scores = self._transform_board(self.board)
 
         # Calculate reward
         score_diff = self.score - prev_score
@@ -129,7 +131,8 @@ class Game2048:
             'tiles_combined': tiles_combined,
             'max_tile': self.max_tile,
             'move_count': self.move_count,
-            "has_rotated": has_rotated
+            "has_rotated": has_rotated,
+            "quadrant_scores": quadrant_scores if quadrant_scores is not None else []
         }
         self.move_history.append(move_info)
 
@@ -228,33 +231,57 @@ class Game2048:
         # The weight mask for a 2x2 quadrant.
         w_np = np.array([[1.1, 1.0], [1.0, 0.9]])
 
-        # Orient each quadrant so the board corner is top-left.
+        # Precompute log2 once and orient each quadrant so the board corner is top-left.
+        log_board = np.log2(np.where(board == 0, 1, board))
         quadrants = [
-            board[0:2, 0:2],              # Top-left
-            np.fliplr(board[0:2, 2:4]),   # Top-right
-            np.flipud(board[2:4, 0:2]),   # Bottom-left
-            np.rot90(board[2:4, 2:4], 2)  # Bottom-right
+            log_board[0:2, 0:2],              # Top-left
+            np.fliplr(log_board[0:2, 2:4]),   # Top-right
+            np.flipud(log_board[2:4, 0:2]),   # Bottom-left
+            np.rot90(log_board[2:4, 2:4], 2)  # Bottom-right
         ]
 
         for i, quad in enumerate(quadrants):
-            save_quad = np.where(quad == 0, 1, quad)
-            log_quad = np.log2(save_quad)
-            scores[i] = np.sum(log_quad * w_np)
+            scores[i] = np.sum(quad * w_np)
 
         return scores
 
-    def _transform_board(self, board: np.ndarray) -> np.ndarray:
-        """Rotates the board to move the highest-scoring quadrant to the top-left."""
-        quadrant_scores = self._get_quadrant_scores(board)
-        best_quadrant_index = np.argmax(quadrant_scores)
+    def _transform_board(self, board: np.ndarray) -> tuple[np.ndarray, bool, list[float]]:
+        if self.board_size != 4:
+            return board, False, [0.0, 0.0, 0.0, 0.0]
 
-        rotations = {
-            1: 1,  # Top-right is best -> Rotate 90 degrees
-            2: 3,  # Bottom-left is best -> Rotate -90 degrees
-            3: 2,  # Bottom-right is best -> Rotate 180 degrees
-        }
+        quads = [
+            board[0:2, 0:2],
+            board[0:2, 2:4],
+            board[2:4, 0:2],
+            board[2:4, 2:4],
+        ]
+
+        keys = []
+        top_scores = []
+        for q in quads:
+            vals = q.flatten()
+            nz = vals[vals != 0]
+            if nz.size == 0:
+                sorted_vals = [0, 0, 0]
+            else:
+                sorted_vals = sorted(nz.tolist(), reverse=True)
+                if len(sorted_vals) < 3:
+                    sorted_vals += [0] * (3 - len(sorted_vals))
+                else:
+                    sorted_vals = sorted_vals[:3]
+            keys.append(tuple(sorted_vals))
+            top_scores.append(float(sorted_vals[0]))
+
+        max_key = max(keys)
+        winners = [i for i, k in enumerate(keys) if k == max_key]
+        if len(winners) != 1:
+            return board, False, top_scores
+
+        best_quadrant_index = winners[0]
+        rotations = {1: 3, 2: 1, 3: 2}
         k = rotations.get(best_quadrant_index, 0)
-        return np.rot90(board, k=k), k!=0
+        rotated = np.rot90(board, k=k)
+        return rotated, (k != 0), top_scores
 
     def _is_game_over(self) -> bool:
         """Check if the game is over (no valid moves)."""

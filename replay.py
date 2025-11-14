@@ -69,11 +69,13 @@ class GameReplay:
             action = move.get('action', -1)
             reward = move.get('reward', 0)
             has_rotated = move.get('has_rotated', False)
+            quadrant_scores = move.get('quadrant_scores', [])
 
             print(f"Action: {self.action_names[action] if 0 <= action < 4 else 'Invalid'}")
             print(f"Reward: {reward:.3f}")
             print(f"Score: {state['score']}")
             print(f"Board Rotated: {has_rotated}")
+            print(f"Quadrant Scores: {', '.join(f'{s:.3f}' for s in quadrant_scores)}")
             print(f"Max Tile: {state['max_tile']}")
 
             # Wait for user input or auto-advance
