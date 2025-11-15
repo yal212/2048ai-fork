@@ -1,9 +1,9 @@
 from configs.multiprocessing.default import MULTIPROCESSING_CONFIG
 
 GA_CONFIG = {
-    'population_size': 120,
-    'generations': 80,
-    'mutation_rate': 0.1,
+    'population_size': 150,
+    'generations': 100,
+    'mutation_rate': 0.2,
     'mutation_strength': 0.2,
     'crossover_rate': 0.8,
     'elite_size': 20,

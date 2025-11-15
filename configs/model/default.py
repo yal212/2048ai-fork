@@ -1,10 +1,10 @@
 MODEL_CONFIG = {
     'input_shape': None,
-    'conv_layers': [
-        {'filters': 32, 'kernel_size': (2, 2), 'activation': 'relu'},
-        {'filters': 64, 'kernel_size': (2, 2), 'activation': 'relu'},
+    'conv_layers' : [
+        {'filters': 128, 'kernel_size': (3, 3), 'activation': 'relu'},
+        {'filters': 128, 'kernel_size': (3, 3), 'activation': 'relu'},
     ],
-    'dense_layers': [128, 64],
-    'output_activation': 'softmax',
-    'dropout_rate': 0.2,
+    'dense_layers' : [256, 128],
+    'dropout_rate' : 0.0,
+    'output_activation' : 'softmax'
 }
