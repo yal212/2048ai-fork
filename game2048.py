@@ -242,8 +242,8 @@ class Game2048:
                 val_q=np.where(q!=calculate_val,0,q)
                 scores[i] += np.sum(val_q * w_np)
             calculate_val -= 1
-            max_key = max(scores)
-            winners = [i for i, k in enumerate(scores) if k == max_key]
+            max_score = max(scores)
+            winners = [i for i, score in enumerate(scores) if score == max_score]
         print(scores)
         best_quadrant_index = winners[0]
         rotations = {1: 1, 2: 3, 3: 2}
