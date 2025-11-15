@@ -244,12 +244,10 @@ class Game2048:
             calculate_val -= 1
             max_score = max(scores)
             winners = [i for i, score in enumerate(scores) if score == max_score]
-        print(scores)
         best_quadrant_index = winners[0]
         rotations = {1: 1, 2: 3, 3: 2}
         k = rotations.get(best_quadrant_index, 0)
         rotated = np.rot90(board, k=k)
-        print((k!=0))
         return rotated, (k != 0), scores
 
     def _is_game_over(self) -> bool:

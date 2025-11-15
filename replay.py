@@ -4,12 +4,10 @@ Loads and displays saved games with text-based visualization.
 """
 
 import os
-import json
 import time
 import argparse
-from typing import List, Dict, Optional
+from typing import List, Dict
 from utils import load_game_data, list_experiments, get_latest_experiment
-from game2048 import Game2048
 
 
 class GameReplay:
@@ -68,8 +66,8 @@ class GameReplay:
             # Display move information
             action = move.get('action', -1)
             reward = move.get('reward', 0)
-            has_rotated = move.get('has_rotated', False)
-            quadrant_scores = move.get('quadrant_scores', [])
+            has_rotated = move.get('info', {}).get('has_rotated', False)
+            quadrant_scores = move.get('info', {}).get('quadrant_scores', [])
 
             print(f"Action: {self.action_names[action] if 0 <= action < 4 else 'Invalid'}")
             print(f"Reward: {reward:.3f}")

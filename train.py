@@ -216,7 +216,7 @@ class TrainingManager:
 
         # Get best model and games
         best_model, best_metrics = self.trainer.get_best_model()
-        best_games = self.collect_best_games(generation, 3)
+        best_games = self.collect_best_games(generation, 5)
 
         # Save generation data
         save_generation_data(
