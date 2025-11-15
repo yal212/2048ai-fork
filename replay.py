@@ -66,8 +66,8 @@ class GameReplay:
             # Display move information
             action = move.get('action', -1)
             reward = move.get('reward', 0)
-            has_rotated = move.get('info', {}).get('has_rotated', False)
-            quadrant_scores = move.get('info', {}).get('quadrant_scores', [])
+            has_rotated = move.get('has_rotated', move.get('info', {}).get('has_rotated', False))
+            quadrant_scores = move.get('quadrant_scores', move.get('info', {}).get('quadrant_scores', []))
 
             print(f"Action: {self.action_names[action] if 0 <= action < 4 else 'Invalid'}")
             print(f"Reward: {reward:.3f}")
