@@ -233,14 +233,15 @@ class Game2048:
             np.flipud(log_board[2:4, 0:2]),   # Bottom-left
             np.rot90(log_board[2:4, 2:4], 2)  # Bottom-right
         ]
-        calculate_val=log_board.max() # use max value to calculate score
+        calculate_val = log_board.max()  # use max value to calculate score
 
-        scores = [0,0,0,0]
-        winners = [0,1,2,3]
-        while len(winners) != 1 and calculate_val > 0:
-            for i,q in enumerate(quadrants):
-                val_q=np.where(q!=calculate_val,0,q)
-                scores[i] += np.sum(val_q * w_np)
+        scores = [0.0] * 4
+        winners = list(range(4))
+        while len(winners) > 1 and calculate_val > 0:
+            for i, quadrant in enumerate(quadrants):
+                # Isolate tiles with the current value we are checking
+                quadrant_values = np.where(quadrant != calculate_val, 0, quadrant)
+                scores[i] += np.sum(quadrant_values * w_np)
             calculate_val -= 1
             max_score = max(scores)
             winners = [i for i, score in enumerate(scores) if score == max_score]
