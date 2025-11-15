@@ -5,7 +5,7 @@ Implements the game logic with customizable n×n board size and scoring system.
 
 import numpy as np
 import random
-from typing import Any, Tuple, List
+from typing import Tuple, List
 from config import GAME_CONFIG, REWARD_CONFIG, GA_CONFIG, get_reward_function
 
 
