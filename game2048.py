@@ -7,7 +7,7 @@ from numpy import dtype, ndarray
 from numpy._typing._shape import _AnyShape
 import numpy as np
 import random
-from typing import Any, Tuple, Optional, List
+from typing import Tuple, Optional, List
 from config import GAME_CONFIG, REWARD_CONFIG, GA_CONFIG, get_reward_function
 
 
