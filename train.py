@@ -189,6 +189,8 @@ class TrainingManager:
                 move_history.append({
                     'action': action,
                     'reward': reward,
+                    'has_rotated': info.get('has_rotated', False),
+                    'quadrant_scores': info.get('quadrant_scores', []),
                     'info': info
                 })
                 moves += 1
@@ -214,7 +216,7 @@ class TrainingManager:
 
         # Get best model and games
         best_model, best_metrics = self.trainer.get_best_model()
-        best_games = self.collect_best_games(generation, 3)
+        best_games = self.collect_best_games(generation, 5)
 
         # Save generation data
         save_generation_data(
