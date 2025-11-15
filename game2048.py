@@ -3,11 +3,9 @@ Core 2048 Game Environment
 Implements the game logic with customizable n×n board size and scoring system.
 """
 
-from numpy import dtype, ndarray
-from numpy._typing._shape import _AnyShape
 import numpy as np
 import random
-from typing import Any, Tuple, Optional, List
+from typing import Any, Tuple, List
 from config import GAME_CONFIG, REWARD_CONFIG, GA_CONFIG, get_reward_function
 
 
@@ -92,8 +90,6 @@ class Game2048:
 
         # Store state before move
         prev_score = self.score
-        prev_max_tile = self.max_tile
-        prev_board = self.board.copy()
         prev_total_tiles_combined = self.total_tiles_combined
 
         # Execute move
@@ -131,8 +127,8 @@ class Game2048:
             'tiles_combined': tiles_combined,
             'max_tile': self.max_tile,
             'move_count': self.move_count,
-            "has_rotated": has_rotated,
-            "quadrant_scores": quadrant_scores if quadrant_scores is not None else []
+            'has_rotated': has_rotated,
+            'quadrant_scores': quadrant_scores if quadrant_scores is not None else []
         }
         self.move_history.append(move_info)
 
@@ -222,14 +218,12 @@ class Game2048:
             value = 2 if random.random() < 0.9 else 4
             self.board[row, col] = value
 
-    def _get_quadrant_scores(self, board: np.ndarray) -> list[float]:
-        """Calculates the score for each of the four quadrants."""
-        scores = [0.0, 0.0, 0.0, 0.0]
+    def _transform_board(self, board: np.ndarray) -> tuple[np.ndarray, bool, list[float]]:
         if self.board_size != 4:
-            return scores
+            return board, False, [0.0, 0.0, 0.0, 0.0]
 
         # The weight mask for a 2x2 quadrant.
-        w_np = np.array([[1.1, 1.0], [1.0, 0.9]])
+        w_np = np.array([[1.5, 1.0], [1.0, 0.5]])
 
         # Precompute log2 once and orient each quadrant so the board corner is top-left.
         log_board = np.log2(np.where(board == 0, 1, board))
@@ -239,49 +233,24 @@ class Game2048:
             np.flipud(log_board[2:4, 0:2]),   # Bottom-left
             np.rot90(log_board[2:4, 2:4], 2)  # Bottom-right
         ]
+        calculate_val=log_board.max() # use max value to calculate score
 
-        for i, quad in enumerate(quadrants):
-            scores[i] = np.sum(quad * w_np)
-
-        return scores
-
-    def _transform_board(self, board: np.ndarray) -> tuple[np.ndarray, bool, list[float]]:
-        if self.board_size != 4:
-            return board, False, [0.0, 0.0, 0.0, 0.0]
-
-        quads = [
-            board[0:2, 0:2],
-            board[0:2, 2:4],
-            board[2:4, 0:2],
-            board[2:4, 2:4],
-        ]
-
-        keys = []
-        top_scores = []
-        for q in quads:
-            vals = q.flatten()
-            nz = vals[vals != 0]
-            if nz.size == 0:
-                sorted_vals = [0, 0, 0]
-            else:
-                sorted_vals = sorted(nz.tolist(), reverse=True)
-                if len(sorted_vals) < 3:
-                    sorted_vals += [0] * (3 - len(sorted_vals))
-                else:
-                    sorted_vals = sorted_vals[:3]
-            keys.append(tuple(sorted_vals))
-            top_scores.append(float(sorted_vals[0]))
-
-        max_key = max(keys)
-        winners = [i for i, k in enumerate(keys) if k == max_key]
-        if len(winners) != 1:
-            return board, False, top_scores
-
+        scores = [0,0,0,0]
+        winners = [0,1,2,3]
+        while len(winners) != 1 and calculate_val > 0:
+            for i,q in enumerate(quadrants):
+                val_q=np.where(q!=calculate_val,0,q)
+                scores[i] += np.sum(val_q * w_np)
+            calculate_val -= 1
+            max_key = max(scores)
+            winners = [i for i, k in enumerate(scores) if k == max_key]
+        print(scores)
         best_quadrant_index = winners[0]
-        rotations = {1: 3, 2: 1, 3: 2}
+        rotations = {1: 1, 2: 3, 3: 2}
         k = rotations.get(best_quadrant_index, 0)
         rotated = np.rot90(board, k=k)
-        return rotated, (k != 0), top_scores
+        print((k!=0))
+        return rotated, (k != 0), scores
 
     def _is_game_over(self) -> bool:
         """Check if the game is over (no valid moves)."""

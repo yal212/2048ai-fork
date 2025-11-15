@@ -28,8 +28,7 @@ class TestRotation(unittest.TestCase):
         ])
         rotated, has_rotated, scores = self.game._transform_board(board)
         self.assertTrue(has_rotated)
-        # k=3 means rotate 270 degrees CCW -> equivalent to 90 degrees CW
-        expected = np.rot90(board, k=3)
+        expected = np.rot90(board, k=1)
         self.assertTrue(np.array_equal(rotated, expected))
 
     def test_rotation_bottom_left_best(self):
@@ -41,7 +40,7 @@ class TestRotation(unittest.TestCase):
         ])
         rotated, has_rotated, scores = self.game._transform_board(board)
         self.assertTrue(has_rotated)
-        expected = np.rot90(board, k=1)
+        expected = np.rot90(board, k=3)
         self.assertTrue(np.array_equal(rotated, expected))
 
     def test_rotation_bottom_right_best(self):
@@ -78,19 +77,19 @@ class TestRotation(unittest.TestCase):
 
     def test_second_highest_tiebreak_rotation(self):
         board = np.array([
-            [16, 2, 16, 4],
+            [16, 2,  4, 16],
             [0,  0,  0,  0],
             [0,  0,  0,  0],
             [0,  0,  0,  0],
         ])
         rotated, has_rotated, scores = self.game._transform_board(board)
         self.assertTrue(has_rotated)
-        expected = np.rot90(board, k=3)
+        expected = np.rot90(board, k=1)
         self.assertTrue(np.array_equal(rotated, expected))
 
     def test_third_highest_tiebreak_no_rotation(self):
         board = np.array([
-            [16, 4, 16, 4],
+            [16, 4,  4, 16],
             [1,  0,  0,  0],
             [0,  0,  0,  0],
             [0,  0,  0,  0],
