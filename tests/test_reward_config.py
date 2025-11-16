@@ -179,9 +179,6 @@ REWARD_CONFIG = {
                 load_config('nonexistent_file_that_does_not_exist.py', 'reward', REWARD_CONFIG)
             except SystemExit:
                 pass  # sys.exit raises SystemExit
-            except FileNotFoundError:
-                # The function checks file existence before loading, so FileNotFoundError is also valid
-                pass
             # Verify that sys.exit was called with error code 1
             mock_exit.assert_called_once_with(1)
 
