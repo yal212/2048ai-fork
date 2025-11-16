@@ -19,22 +19,19 @@ def get_model_input_shape():
 
 def get_reward_function():
     """
-    Return the appropriate reward function based on configuration.
-    TODO: Implement custom reward function option
+    Return the reward function from REWARD_CONFIG.
+    
+    Returns:
+        callable: The reward function that takes reward_data dict and returns float
     """
-    reward_type = REWARD_CONFIG['reward_type']
-
-    if reward_type == 'score':
-        return lambda score_diff, max_tile, game_over, tiles_combined: score_diff * REWARD_CONFIG['score_weight']
-    elif reward_type == 'combine':
-        return lambda score_diff, max_tile, game_over, tiles_combined: tiles_combined * REWARD_CONFIG['combine_weight']
-    elif reward_type == 'survival':
-        return lambda score_diff, max_tile, game_over, tiles_combined: (
-            REWARD_CONFIG['survival_weight'] if not game_over else REWARD_CONFIG['penalty_weight']
-        )
-    else:
-        # Default to score-based
-        return lambda score_diff, max_tile, game_over, tiles_combined: score_diff * REWARD_CONFIG['score_weight']
+    if 'reward_function' not in REWARD_CONFIG:
+        raise ValueError("REWARD_CONFIG must contain 'reward_function' key")
+    
+    reward_func = REWARD_CONFIG['reward_function']
+    if not callable(reward_func):
+        raise TypeError("REWARD_CONFIG['reward_function'] must be callable")
+    
+    return reward_func
 
 def print_config():
     """Print current configuration for debugging."""

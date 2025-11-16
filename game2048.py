@@ -115,7 +115,15 @@ class Game2048:
 
         # Calculate reward
         score_diff = self.score - prev_score
-        reward = self.reward_function(score_diff, self.max_tile, self.game_over, tiles_combined)
+        reward_data = {
+            'score_diff': score_diff,
+            'tiles_combined': tiles_combined,
+            'max_tile': self.max_tile,
+            'move_count': self.move_count,
+            'has_rotated': has_rotated,
+            'quadrant_scores': quadrant_scores if quadrant_scores is not None else []
+        }
+        reward = self.reward_function(reward_data)
 
         # Check game over
         self.game_over = self._is_game_over()

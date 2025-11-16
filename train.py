@@ -14,7 +14,8 @@ import multiprocessing as mp
 from typing import Dict, List, Optional
 from config import (
     GA_CONFIG, TRAINING_CONFIG, GAME_CONFIG, REWARD_CONFIG,
-    MODEL_CONFIG, MULTIPROCESSING_CONFIG, DATA_CONFIG, print_config
+    MODEL_CONFIG, MULTIPROCESSING_CONFIG, DATA_CONFIG, print_config,
+    get_reward_function
 )
 from genetic_algorithm import GeneticTrainer
 from game2048 import Game2048
@@ -349,6 +350,15 @@ def load_config(config_name, config_type, config_dict):
         loaded_config = getattr(config_module, f"{config_type.upper()}_CONFIG", None)
         if loaded_config:
             config_dict.update(loaded_config)
+            
+            # Special handling for reward configs
+            if config_type == 'reward':
+                if 'reward_function' in loaded_config:
+                    print(f"✓ Loaded reward config: {config_name}")
+                    print(f"  Reward type: {loaded_config.get('reward_type', 'N/A')}")
+                    print(f"  Reward function: {loaded_config['reward_function'].__name__}")
+                else:
+                    print(f"⚠ Warning: Reward config {config_name} does not contain 'reward_function' key")
 
 
 def main():
@@ -360,7 +370,8 @@ def main():
 
     # Config arguments
     parser.add_argument('--ga-config', type=str, help='Name of the GA config file in configs/ga folder')
-    parser.add_argument('--reward-config', type=str, help='Name of the reward config file in configs/reward folder')
+    parser.add_argument('--reward-config', type=str, 
+                       help='Name of the reward config file in configs/reward folder (e.g., "default.py" or "custom.py")')
     parser.add_argument('--training-config', type=str, help='Name of the training config file in configs/training folder')
     parser.add_argument('--game-config', type=str, help='Name of the game config file in configs/game folder')
     parser.add_argument('--model-config', type=str, help='Name of the model config file in configs/model folder')
@@ -396,6 +407,15 @@ def main():
     ]
     for config_name, config_type, config_dict in configs_to_load:
         load_config(config_name, config_type, config_dict)
+
+    # Verify reward function is accessible after config loading
+    try:
+        reward_func = get_reward_function()
+        if not args.reward_config:
+            print(f"Using default reward config: reward function '{reward_func.__name__}'")
+    except (ValueError, TypeError) as e:
+        print(f"Error: Failed to load reward function: {e}")
+        sys.exit(1)
 
     # Re-establish config dependencies to ensure consistency
     GA_CONFIG['multiprocessing'] = MULTIPROCESSING_CONFIG
