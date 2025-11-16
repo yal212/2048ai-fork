@@ -1,8 +1,23 @@
+def reward(reward_data):
+    """
+    Default reward function for 2048 game.
+    
+    Args:
+        reward_data: Dictionary containing:
+            - score_diff: Score difference from the move
+            - tiles_combined: Number of tiles combined
+            - max_tile: Current maximum tile value
+            - move_count: Current move count
+            - has_rotated: Whether board was rotated
+            - quadrant_scores: Quadrant scores (if applicable)
+    
+    Returns:
+        float: Reward value for the move
+    """
+    # Default implementation: reward based on score difference
+    return float(reward_data.get('score_diff', 0.0))
+
 REWARD_CONFIG = {
     'reward_type': 'score',
-    'score_weight': 1.0,
-    'combine_weight': 0.1,
-    'survival_weight': 0.01,
-    'max_tile_weight': 10.0,
-    'penalty_weight': -1.0,
+    'reward_function': reward
 }
