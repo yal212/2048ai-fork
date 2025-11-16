@@ -5,6 +5,7 @@ Aggregates all configuration from the configs sub-packages.
 
 from configs.game.default import GAME_CONFIG
 from configs.reward.default import REWARD_CONFIG
+from configs.fitness.default import FITNESS_CONFIG
 from configs.model.default import MODEL_CONFIG
 from configs.multiprocessing.default import MULTIPROCESSING_CONFIG
 from configs.ga.default import GA_CONFIG
@@ -32,6 +33,22 @@ def get_reward_function():
         raise TypeError("REWARD_CONFIG['reward_function'] must be callable")
     
     return reward_func
+
+def get_fitness_function():
+    """
+    Return the fitness function from FITNESS_CONFIG.
+    
+    Returns:
+        callable: The fitness function that takes fitness_data dict and returns float
+    """
+    if 'fitness_function' not in FITNESS_CONFIG:
+        raise ValueError("FITNESS_CONFIG must contain 'fitness_function' key")
+    
+    fitness_func = FITNESS_CONFIG['fitness_function']
+    if not callable(fitness_func):
+        raise TypeError("FITNESS_CONFIG['fitness_function'] must be callable")
+    
+    return fitness_func
 
 def print_config():
     """Print current configuration for debugging."""

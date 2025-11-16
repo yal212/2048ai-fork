@@ -13,7 +13,7 @@ import tensorflow as tf
 from tqdm import tqdm
 
 from cnn_model import CNN2048
-from config import GA_CONFIG, GAME_CONFIG, get_model_input_shape
+from config import GA_CONFIG, GAME_CONFIG, get_model_input_shape, get_fitness_function
 from game2048 import Game2048
 
 
@@ -90,12 +90,20 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
     avg_score = total_score / num_games
     avg_moves = total_moves / num_games
 
-    # Multi-objective fitness function
-    fitness = (
-        avg_score * 0.7 +  # Primary: average score
-        max_tile_reached * 100 * 0.2 +  # Secondary: max tile reached
-        avg_moves * 0.1  # Tertiary: survival (more moves = better)
-    )
+    # Get fitness function from config
+    fitness_func = get_fitness_function()
+    
+    # Prepare fitness data
+    fitness_data = {
+        'avg_score': avg_score,
+        'max_tile': max_tile_reached,
+        'avg_moves': avg_moves,
+        'games_completed': games_completed,
+        'total_games': num_games
+    }
+    
+    # Calculate fitness using configurable function
+    fitness = fitness_func(fitness_data)
 
     return {
         'fitness': fitness,
@@ -436,11 +444,20 @@ class GeneticTrainer:
             avg_score = total_score / games_per_agent
             avg_moves = total_moves / games_per_agent
 
-            fitness = (
-                avg_score * 0.7 +
-                max_tile * 100 * 0.2 +
-                avg_moves * 0.1
-            )
+            # Get fitness function from config
+            fitness_func = get_fitness_function()
+            
+            # Prepare fitness data
+            fitness_data = {
+                'avg_score': avg_score,
+                'max_tile': max_tile,
+                'avg_moves': avg_moves,
+                'games_completed': games_completed,
+                'total_games': games_per_agent
+            }
+            
+            # Calculate fitness using configurable function
+            fitness = fitness_func(fitness_data)
 
             final_results[model_idx] = {
                 'fitness': fitness,

@@ -13,9 +13,9 @@ import numpy as np
 import multiprocessing as mp
 from typing import Dict, List, Optional
 from config import (
-    GA_CONFIG, TRAINING_CONFIG, GAME_CONFIG, REWARD_CONFIG,
+    GA_CONFIG, TRAINING_CONFIG, GAME_CONFIG, REWARD_CONFIG, FITNESS_CONFIG,
     MODEL_CONFIG, MULTIPROCESSING_CONFIG, DATA_CONFIG, print_config,
-    get_reward_function
+    get_reward_function, get_fitness_function
 )
 from genetic_algorithm import GeneticTrainer
 from game2048 import Game2048
@@ -359,6 +359,15 @@ def load_config(config_name, config_type, config_dict):
                     print(f"  Reward function: {loaded_config['reward_function'].__name__}")
                 else:
                     print(f"⚠ Warning: Reward config {config_name} does not contain 'reward_function' key")
+            
+            # Special handling for fitness configs
+            if config_type == 'fitness':
+                if 'fitness_function' in loaded_config:
+                    print(f"✓ Loaded fitness config: {config_name}")
+                    print(f"  Fitness type: {loaded_config.get('fitness_type', 'N/A')}")
+                    print(f"  Fitness function: {loaded_config['fitness_function'].__name__}")
+                else:
+                    print(f"⚠ Warning: Fitness config {config_name} does not contain 'fitness_function' key")
 
 
 def main():
@@ -372,6 +381,8 @@ def main():
     parser.add_argument('--ga-config', type=str, help='Name of the GA config file in configs/ga folder')
     parser.add_argument('--reward-config', type=str, 
                        help='Name of the reward config file in configs/reward folder (e.g., "default.py" or "custom.py")')
+    parser.add_argument('--fitness-config', type=str,
+                       help='Name of the fitness config file in configs/fitness folder (e.g., "default.py" or "custom.py")')
     parser.add_argument('--training-config', type=str, help='Name of the training config file in configs/training folder')
     parser.add_argument('--game-config', type=str, help='Name of the game config file in configs/game folder')
     parser.add_argument('--model-config', type=str, help='Name of the model config file in configs/model folder')
@@ -399,6 +410,7 @@ def main():
     configs_to_load = [
         (args.ga_config, 'ga', GA_CONFIG),
         (args.reward_config, 'reward', REWARD_CONFIG),
+        (args.fitness_config, 'fitness', FITNESS_CONFIG),
         (args.training_config, 'training', TRAINING_CONFIG),
         (args.game_config, 'game', GAME_CONFIG),
         (args.model_config, 'model', MODEL_CONFIG),
@@ -415,6 +427,15 @@ def main():
             print(f"Using default reward config: reward function '{reward_func.__name__}'")
     except (ValueError, TypeError) as e:
         print(f"Error: Failed to load reward function: {e}")
+        sys.exit(1)
+    
+    # Verify fitness function is accessible after config loading
+    try:
+        fitness_func = get_fitness_function()
+        if not args.fitness_config:
+            print(f"Using default fitness config: fitness function '{fitness_func.__name__}'")
+    except (ValueError, TypeError) as e:
+        print(f"Error: Failed to load fitness function: {e}")
         sys.exit(1)
 
     # Re-establish config dependencies to ensure consistency
