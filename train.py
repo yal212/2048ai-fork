@@ -413,7 +413,7 @@ def main():
         reward_func = get_reward_function()
         if not args.reward_config:
             print(f"Using default reward config: reward function '{reward_func.__name__}'")
-    except Exception as e:
+    except (ValueError, TypeError) as e:
         print(f"Error: Failed to load reward function: {e}")
         sys.exit(1)
 
