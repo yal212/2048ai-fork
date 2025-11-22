@@ -250,13 +250,31 @@ def create_experiment_folder(experiment_name: str = None) -> str:
     return experiment_dir
 
 
+def _make_config_serializable(obj: Any) -> Any:
+    """Recursively make config objects JSON serializable, handling functions."""
+    if isinstance(obj, dict):
+        return {key: _make_config_serializable(value) for key, value in obj.items()}
+    elif isinstance(obj, list):
+        return [_make_config_serializable(item) for item in obj]
+    elif isinstance(obj, np.ndarray):
+        return obj.tolist()
+    elif isinstance(obj, (np.integer, np.floating)):
+        return obj.item()
+    elif callable(obj) and not isinstance(obj, (str, type)):
+        # Convert function objects to their name
+        return f"<function: {obj.__name__}>"
+    else:
+        return obj
+
+
 def save_config_to_file(filepath: str):
     """Save current configuration to JSON file."""
-    from config import GAME_CONFIG, REWARD_CONFIG, MODEL_CONFIG, GA_CONFIG, TRAINING_CONFIG
+    from config import GAME_CONFIG, REWARD_CONFIG, MODEL_CONFIG, GA_CONFIG, TRAINING_CONFIG, FITNESS_CONFIG
 
     config = {
         'game_config': GAME_CONFIG,
         'reward_config': REWARD_CONFIG,
+        'fitness_config': FITNESS_CONFIG,
         'model_config': MODEL_CONFIG,
         'ga_config': GA_CONFIG,
         'training_config': TRAINING_CONFIG,
@@ -264,8 +282,11 @@ def save_config_to_file(filepath: str):
         'timestamp': get_timestamp()
     }
 
+    # Make config serializable (convert functions to strings)
+    serializable_config = _make_config_serializable(config)
+
     with open(filepath, 'w') as f:
-        json.dump(config, f, indent=2)
+        json.dump(serializable_config, f, indent=2)
 
     print(f"Configuration saved to: {filepath}")
 
