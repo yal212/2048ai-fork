@@ -170,6 +170,7 @@ class GeneticTrainer:
         self.generation = 1
         self.best_fitness_history: List[float] = []
         self.avg_fitness_history: List[float] = []
+        self.fitness_func = get_fitness_function()
 
         # Training statistics
         self.training_stats = {
@@ -443,9 +444,6 @@ class GeneticTrainer:
 
             avg_score = total_score / games_per_agent
             avg_moves = total_moves / games_per_agent
-
-            # Get fitness function from config
-            fitness_func = get_fitness_function()
             
             # Prepare fitness data
             fitness_data = {
@@ -457,7 +455,7 @@ class GeneticTrainer:
             }
             
             # Calculate fitness using configurable function
-            fitness = fitness_func(fitness_data)
+            fitness = self.fitness_func(fitness_data)
 
             final_results[model_idx] = {
                 'fitness': fitness,
