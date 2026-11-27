@@ -15,7 +15,7 @@ from typing import Dict, List, Optional
 from config import (
     GA_CONFIG, TRAINING_CONFIG, GAME_CONFIG, REWARD_CONFIG, FITNESS_CONFIG,
     MODEL_CONFIG, MULTIPROCESSING_CONFIG, DATA_CONFIG, print_config,
-    get_reward_function, get_fitness_function
+    get_reward_function, get_fitness_function, load_config, apply_config_files
 )
 from genetic_algorithm import GeneticTrainer
 from game2048 import Game2048
@@ -63,13 +63,15 @@ class TrainingManager:
     Finished TODO: Implement parallel evaluation for faster training
     """
 
-    def __init__(self, experiment_name: str = None, config_overrides: Dict = None):
+    def __init__(self, experiment_name: str = None, config_overrides: Dict = None,
+                 config_files: Dict = None):
         """
         Initialize training manager.
 
         Args:
             experiment_name: Name for this training experiment
             config_overrides: Dictionary to override default config values
+            config_files: Config files chosen on the command line, {type: file name}
         """
         self.experiment_name = experiment_name or f"training_{get_timestamp()}"
         self.experiment_dir = None
@@ -79,8 +81,8 @@ class TrainingManager:
         if config_overrides:
             self._apply_config_overrides(config_overrides)
 
-        # Initialize trainer
-        self.trainer = GeneticTrainer()
+        # Initialize trainer (it passes the config files on to worker processes)
+        self.trainer = GeneticTrainer(config=GA_CONFIG.copy(), config_files=config_files)
 
         # Training history
         self.training_history = []
@@ -334,42 +336,6 @@ class TrainingManager:
         print(f"{'='*60}")
 
 
-def load_config(config_name, config_type, config_dict):
-    if config_name:
-        config_path = os.path.join('configs', config_type, config_name)
-        if not os.path.exists(config_path):
-            print(f"Error: Config file not found at {config_path}")
-            sys.exit(1)
-
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(f"{config_type}_config_module", config_path)
-        config_module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(config_module)
-
-        # Get the config dictionary from the loaded module
-        loaded_config = getattr(config_module, f"{config_type.upper()}_CONFIG", None)
-        if loaded_config:
-            config_dict.update(loaded_config)
-            
-            # Special handling for reward configs
-            if config_type == 'reward':
-                if 'reward_function' in loaded_config:
-                    print(f"✓ Loaded reward config: {config_name}")
-                    print(f"  Reward type: {loaded_config.get('reward_type', 'N/A')}")
-                    print(f"  Reward function: {loaded_config['reward_function'].__name__}")
-                else:
-                    print(f"⚠ Warning: Reward config {config_name} does not contain 'reward_function' key")
-            
-            # Special handling for fitness configs
-            if config_type == 'fitness':
-                if 'fitness_function' in loaded_config:
-                    print(f"✓ Loaded fitness config: {config_name}")
-                    print(f"  Fitness type: {loaded_config.get('fitness_type', 'N/A')}")
-                    print(f"  Fitness function: {loaded_config['fitness_function'].__name__}")
-                else:
-                    print(f"⚠ Warning: Fitness config {config_name} does not contain 'fitness_function' key")
-
-
 def main():
     """Main function for training script."""
     # Verify GPU support at the start
@@ -407,18 +373,20 @@ def main():
 
     args = parser.parse_args()
 
-    configs_to_load = [
-        (args.ga_config, 'ga', GA_CONFIG),
-        (args.reward_config, 'reward', REWARD_CONFIG),
-        (args.fitness_config, 'fitness', FITNESS_CONFIG),
-        (args.training_config, 'training', TRAINING_CONFIG),
-        (args.game_config, 'game', GAME_CONFIG),
-        (args.model_config, 'model', MODEL_CONFIG),
-        (args.multiprocessing_config, 'multiprocessing', MULTIPROCESSING_CONFIG),
-        (args.data_config, 'data', DATA_CONFIG),
-    ]
-    for config_name, config_type, config_dict in configs_to_load:
-        load_config(config_name, config_type, config_dict)
+    # Config files chosen on the command line, {type: file name}. They are loaded
+    # here and passed to the trainer, which loads them again in each worker process.
+    chosen = {
+        'ga': args.ga_config,
+        'reward': args.reward_config,
+        'fitness': args.fitness_config,
+        'training': args.training_config,
+        'game': args.game_config,
+        'model': args.model_config,
+        'multiprocessing': args.multiprocessing_config,
+        'data': args.data_config,
+    }
+    config_files = {config_type: name for config_type, name in chosen.items() if name}
+    apply_config_files(config_files)
 
     # Verify reward function is accessible after config loading
     try:
@@ -437,9 +405,6 @@ def main():
     except (ValueError, TypeError) as e:
         print(f"Error: Failed to load fitness function: {e}")
         sys.exit(1)
-
-    # Re-establish config dependencies to ensure consistency
-    GA_CONFIG['multiprocessing'] = MULTIPROCESSING_CONFIG
 
     # Prepare config overrides
     config_overrides = {}
@@ -473,7 +438,8 @@ def main():
     # Create and run training
     trainer_manager = TrainingManager(
         experiment_name=args.experiment,
-        config_overrides=config_overrides if config_overrides else None
+        config_overrides=config_overrides if config_overrides else None,
+        config_files=config_files
     )
 
     try:

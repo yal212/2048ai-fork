@@ -13,13 +13,17 @@ import tensorflow as tf
 from tqdm import tqdm
 
 from cnn_model import CNN2048
-from config import GA_CONFIG, GAME_CONFIG, get_model_input_shape, get_fitness_function
+from config import GA_CONFIG, GAME_CONFIG, get_model_input_shape, get_fitness_function, init_worker_config
 from game2048 import Game2048
 
 
 def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_size: int = 4, early_stop_moves: int = 10) -> Dict:
     """
-    Core evaluation logic for a model. Plays games and calculates fitness metrics.
+    Core evaluation logic for a model. Plays games and returns the raw game metrics.
+
+    Fitness is NOT computed here. This function also runs inside worker processes,
+    and the fitness function is applied once, in the main process, by
+    GeneticTrainer._with_fitness, so every evaluation path uses the same function.
 
     This is a private helper function used by both evaluate_fitness and evaluate_model_parallel
     to avoid code duplication.
@@ -32,7 +36,7 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
         early_stop_moves: Stop game early if score hasn't improved for this many moves
 
     Returns:
-        Dictionary with fitness metrics
+        Dictionary with avg_score, max_tile, avg_moves, games_completed, total_games
     """
     total_score = 0
     total_moves = 0
@@ -90,23 +94,7 @@ def _evaluate_model_core(model, num_games: int, max_moves_per_game: int, board_s
     avg_score = total_score / num_games
     avg_moves = total_moves / num_games
 
-    # Get fitness function from config
-    fitness_func = get_fitness_function()
-    
-    # Prepare fitness data
-    fitness_data = {
-        'avg_score': avg_score,
-        'max_tile': max_tile_reached,
-        'avg_moves': avg_moves,
-        'games_completed': games_completed,
-        'total_games': num_games
-    }
-    
-    # Calculate fitness using configurable function
-    fitness = fitness_func(fitness_data)
-
     return {
-        'fitness': fitness,
         'avg_score': avg_score,
         'max_tile': max_tile_reached,
         'avg_moves': avg_moves,
@@ -124,7 +112,7 @@ def evaluate_model_parallel(model_data: Dict, eval_config: Dict) -> Dict:
         eval_config: Evaluation configuration (games_per_agent, max_moves, etc.)
 
     Returns:
-        Dictionary with fitness metrics
+        Dictionary with raw game metrics (the caller adds fitness)
     """
     # Import inside function to avoid pickling issues
     from cnn_model import CNN2048
@@ -157,14 +145,17 @@ class GeneticTrainer:
     TODO: Implement different selection strategies (roulette wheel, rank-based)
     """
 
-    def __init__(self, config: dict = None):
+    def __init__(self, config: dict = None, config_files: dict = None):
         """
         Initialize the genetic algorithm trainer.
 
         Args:
             config: GA configuration dictionary
+            config_files: Config files chosen on the command line, e.g.
+                {'fitness': 'custom.py'}. Worker processes load them again.
         """
         self.config = config or GA_CONFIG.copy()
+        self.config_files = dict(config_files or {})
         self.population: List[CNN2048] = []
         self.fitness_scores: List[float] = []
         self.generation = 1
@@ -212,6 +203,12 @@ class GeneticTrainer:
 
         print("Population initialized successfully!")
 
+    def _with_fitness(self, metrics: Dict) -> Dict:
+        """Add the fitness value to a metrics dict, using the configured fitness function."""
+        fitness_data = {key: metrics[key] for key in
+                        ('avg_score', 'max_tile', 'avg_moves', 'games_completed', 'total_games')}
+        return {'fitness': float(self.fitness_func(fitness_data)), **metrics}
+
     def evaluate_fitness(self, model: CNN2048, num_games: int = None) -> Dict:
         """
         Evaluate fitness of a single model by playing games.
@@ -226,13 +223,14 @@ class GeneticTrainer:
         num_games = num_games or self.config['games_per_agent']
 
         # Use core evaluation logic
-        return _evaluate_model_core(
+        metrics = _evaluate_model_core(
             model=model,
             num_games=num_games,
             max_moves_per_game=self.config['max_moves_per_game'],
             board_size=GAME_CONFIG['board_size'],
             early_stop_moves=self.config.get('early_stop_moves', 50)
         )
+        return self._with_fitness(metrics)
 
     def evaluate_population(self) -> List[Dict]:
         """
@@ -295,7 +293,12 @@ class GeneticTrainer:
 
             # Parallel evaluation
             results = [None] * len(self.population)
-            with ProcessPoolExecutor(max_workers=self.num_workers) as executor:
+            # Each worker is a fresh interpreter ('spawn'): replay the chosen config
+            # files there, or it would silently use the default configs.
+            worker_overrides = {'game': dict(GAME_CONFIG), 'ga': dict(self.config)}
+            with ProcessPoolExecutor(max_workers=self.num_workers,
+                                     initializer=init_worker_config,
+                                     initargs=(self.config_files, worker_overrides)) as executor:
                 future_to_index = {
                     executor.submit(evaluate_model_parallel, model_data, eval_config):
                     i for i, model_data in enumerate(model_data_list)
@@ -305,8 +308,7 @@ class GeneticTrainer:
                     for future in as_completed(future_to_index):
                         index = future_to_index[future]
                         try:
-                            result = future.result()
-                            results[index] = result
+                            results[index] = self._with_fitness(future.result())
                         except Exception as e:
                             pbar.write(f"Error evaluating model {index}: {e}")
                             # Fallback for safety
@@ -440,31 +442,16 @@ class GeneticTrainer:
             total_score = sum(game_stats[i]['score'] for i in model_game_indices)
             total_moves = sum(game_stats[i]['move_count'] for i in model_game_indices)
             max_tile = max(game_stats[i]['max_tile'] for i in model_game_indices)
-            games_completed = sum(1 for i in model_game_indices if game_stats[i]['max_tile'] >= 2048) # A simple metric for completion
+            # Same meaning as the CPU paths: games that ended because no move was left
+            games_completed = sum(1 for i in model_game_indices if game_stats[i]['game_over'])
 
-            avg_score = total_score / games_per_agent
-            avg_moves = total_moves / games_per_agent
-            
-            # Prepare fitness data
-            fitness_data = {
-                'avg_score': avg_score,
+            final_results[model_idx] = self._with_fitness({
+                'avg_score': total_score / games_per_agent,
                 'max_tile': max_tile,
-                'avg_moves': avg_moves,
+                'avg_moves': total_moves / games_per_agent,
                 'games_completed': games_completed,
                 'total_games': games_per_agent
-            }
-            
-            # Calculate fitness using configurable function
-            fitness = self.fitness_func(fitness_data)
-
-            final_results[model_idx] = {
-                'fitness': fitness,
-                'avg_score': avg_score,
-                'max_tile': max_tile,
-                'avg_moves': avg_moves,
-                'games_completed': games_completed,
-                'total_games': games_per_agent
-            }
+            })
 
         print(f"Generation {self.generation} batched evaluation complete!")
         return final_results
