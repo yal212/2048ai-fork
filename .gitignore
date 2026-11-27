@@ -81,3 +81,9 @@ dmypy.json
 uv.lock
 
 test.py
+
+# Measured results behind EXPERIMENTS.md are kept
+!experiments/results/*.json
+!experiments/results/*.csv
+!experiments/results/metrics/*.json
+!experiments/results/metrics/*.csv

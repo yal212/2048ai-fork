@@ -334,12 +334,19 @@ uv pip freeze > requirements.txt
 - **uv speed**: Use `uv run` for faster script execution
 - **Environment caching**: uv caches packages for faster reinstalls
 
-## 📈 Expected Results
+## 📈 Measured Results
 
-With default settings, you should see:
-- **Initial performance**: Random play, scores ~100-500
-- **After 20 generations**: Improved strategy, scores ~1000-2000
-- **After 50+ generations**: Strong play, scores ~2000-5000, reaching 512-1024 tiles
+The numbers this section used to show were measured with the old scoring, which was about 4.7× too high. Measured on the fixed engine (details and commands in [EXPERIMENTS.md](EXPERIMENTS.md)):
+
+| Player (same 100 seeded games) | Mean score |
+|---|---|
+| Random legal moves | 991 ± 46 |
+| Corner rule (left > up > right > down) | 2,321 ± 114 |
+| Greedy (most points this move) | 3,276 ± 181 |
+| GA, `light` config, best checkpoint of 100 generations | 2,396 ± 130 |
+| GA, `light` config, final network after 100 generations | 805 – 1,372 |
+
+With the `light` configuration the population's fitness does not improve. A new network barely prefers any move, so a 5-game fitness is mostly luck: the same networks evaluated twice correlate at only r = 0.06. EXPERIMENTS.md shows the diagnosis and what would likely help. A good first project for a student.
 
 ## 🤝 Contributing
 

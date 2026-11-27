@@ -49,16 +49,23 @@ def plot(runs, labels, out_path, title=None):
 
     fig, axes = plt.subplots(1, len(PANELS), figsize=(12, 3.6), dpi=144, sharex=True)
     for ax, (key, panel_title) in zip(axes, PANELS):
+        ends = []
         for metrics, label, color in zip(runs, labels, SERIES_COLORS):
             x, y = metrics['generation'], metrics[key]
             ax.plot(x, y, color=color, linewidth=1.2, label=label)
-            if len(runs) > 1:  # direct label at the line's end, in text ink
-                ax.annotate(label, (x[-1], y[-1]), xytext=(4, 0), textcoords='offset points',
-                            va='center', fontsize=7.5, color=TEXT_SECONDARY)
+            ends.append((y[-1], x[-1], label.split()[0]))
         ax.set_title(panel_title, loc='left', fontsize=10, color=TEXT)
         ax.set_xlabel('Generation', fontsize=8.5, color=TEXT_SECONDARY)
         ax.set_ylim(bottom=0)
-        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        if len(runs) > 1:
+            # Short direct label (first word) at each line's end, nudged apart when close
+            y_min, y_max = ax.get_ylim()
+            previous = None
+            for y_end, x_end, short in sorted(ends):
+                label_y = y_end if previous is None else max(y_end, previous + 0.06 * (y_max - y_min))
+                ax.annotate(short, (x_end, label_y), xytext=(4, 0), textcoords='offset points',
+                            va='center', fontsize=7.5, color=TEXT_SECONDARY)
+                previous = label_y
         ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f'{value:,.0f}'))
         ax.grid(axis='y', color=GRID, linewidth=0.6)
         ax.tick_params(colors=TEXT_SECONDARY, labelsize=8, length=0)
@@ -68,7 +75,9 @@ def plot(runs, labels, out_path, title=None):
         last = max(metrics['generation'][-1] for metrics in runs)
         first = min(metrics['generation'][0] for metrics in runs)
         # Space to the right of the last generation for the end-of-line labels
-        ax.set_xlim(first, last + (0.22 if len(runs) > 1 else 0.02) * max(last - first, 1))
+        ax.set_xlim(first, last + (0.1 if len(runs) > 1 else 0.02) * max(last - first, 1))
+        ticks = MaxNLocator(integer=True, steps=[1, 2, 5, 10]).tick_values(first, last)
+        ax.set_xticks([t for t in ticks if first <= t <= last])
 
     if len(runs) > 1:
         fig.legend(labels=labels, loc='upper right', ncol=len(runs), frameon=False,

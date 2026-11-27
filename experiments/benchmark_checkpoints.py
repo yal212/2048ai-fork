@@ -88,8 +88,8 @@ def plot(rows, labels, baselines, games, out_path):
                         color=color, alpha=0.12, linewidth=0, zorder=2)
         ax.plot(x, y, color=color, linewidth=1.2, marker='o', markersize=4,
                 markeredgecolor='white', markeredgewidth=1, label=label, zorder=3)
-        if len(labels) > 1:  # direct label left of the first point, in text ink
-            ax.annotate(label, (x[0], y[0]), xytext=(-7, 0), textcoords='offset points',
+        if len(labels) > 1:  # short direct label (first word) left of the first point
+            ax.annotate(label.split()[0], (x[0], y[0]), xytext=(-7, 0), textcoords='offset points',
                         ha='right', va='center', fontsize=7.5, color=TEXT_SECONDARY)
 
     ax.set_title(f'Checkpoint score on {games} fixed seeded games (mean ± standard error)',
@@ -107,7 +107,8 @@ def plot(rows, labels, baselines, games, out_path):
         ax.annotate(f'{name} {value:,.0f}', (last_generation, label_y), xytext=(6, 0),
                     textcoords='offset points', va='center', fontsize=7.5, color=TEXT_SECONDARY)
         previous = label_y
-    ax.xaxis.set_major_locator(MaxNLocator(integer=True, steps=[1, 2, 5, 10]))
+    ticks = MaxNLocator(integer=True, steps=[1, 2, 5, 10]).tick_values(0, last_generation)
+    ax.set_xticks([t for t in ticks if 0 <= t <= last_generation])
     ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f'{value:,.0f}'))
     ax.grid(axis='y', color=GRID, linewidth=0.6)
     ax.tick_params(colors=TEXT_SECONDARY, labelsize=8, length=0)
@@ -129,6 +130,8 @@ def main():
     parser.add_argument('--baselines', help='JSON from benchmark.py, drawn as reference lines')
     parser.add_argument('--games', type=int, default=100)
     parser.add_argument('--csv', required=True)
+    parser.add_argument('--from-csv', action='store_true',
+                        help='Only redraw the chart from an existing --csv (no games are played)')
     parser.add_argument('--out', required=True)
     args = parser.parse_args()
 
@@ -136,15 +139,19 @@ def main():
     if len(runs) > len(SERIES_COLORS):
         parser.error(f'At most {len(SERIES_COLORS)} runs per chart')
 
-    rows = []
-    for label, folder, model_config in runs:
-        rows += benchmark_run(label, folder, model_config, args.games)
-
-    with open(args.csv, 'w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
-    print(f'Wrote {args.csv}')
+    if args.from_csv:
+        with open(args.csv, newline='') as f:
+            rows = [{**r, 'generation': int(r['generation']), 'mean_score': float(r['mean_score']),
+                     'sem_score': float(r['sem_score'])} for r in csv.DictReader(f)]
+    else:
+        rows = []
+        for label, folder, model_config in runs:
+            rows += benchmark_run(label, folder, model_config, args.games)
+        with open(args.csv, 'w', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+        print(f'Wrote {args.csv}')
 
     baselines = {}
     if args.baselines:

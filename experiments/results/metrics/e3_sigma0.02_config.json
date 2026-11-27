@@ -1,0 +1,85 @@
+{
+  "game_config": {
+    "board_size": 4,
+    "max_tile": 2048,
+    "win_tile": 2048
+  },
+  "reward_config": {
+    "reward_type": "score",
+    "reward_function": "<function: reward>"
+  },
+  "fitness_config": {
+    "fitness_type": "multi_objective",
+    "fitness_function": "<function: fitness>"
+  },
+  "model_config": {
+    "input_shape": [
+      4,
+      4,
+      1
+    ],
+    "conv_layers": [
+      {
+        "filters": 128,
+        "kernel_size": [
+          3,
+          3
+        ],
+        "activation": "relu"
+      },
+      {
+        "filters": 128,
+        "kernel_size": [
+          3,
+          3
+        ],
+        "activation": "relu"
+      }
+    ],
+    "dense_layers": [
+      256,
+      128
+    ],
+    "dropout_rate": 0.0,
+    "output_activation": "softmax"
+  },
+  "ga_config": {
+    "population_size": 30,
+    "generations": 100,
+    "mutation_rate": 0.1,
+    "mutation_strength": 0.02,
+    "crossover_rate": 0.8,
+    "elite_size": 5,
+    "tournament_size": 5,
+    "games_per_agent": 5,
+    "max_moves_per_game": 1000,
+    "early_stop_moves": 10,
+    "multiprocessing": {
+      "enabled": true,
+      "num_workers": null,
+      "method": "process",
+      "chunk_size": 1,
+      "timeout": 300,
+      "fallback_to_sequential": true
+    },
+    "use_board_transform": true,
+    "seed": 0
+  },
+  "training_config": {
+    "save_interval": 10,
+    "log_interval": 1,
+    "early_stopping": {
+      "enabled": false,
+      "patience": 20,
+      "min_improvement": 50
+    }
+  },
+  "data_config": {
+    "save_dir": "training_data",
+    "save_models": true,
+    "save_games": true,
+    "save_metrics": true,
+    "max_games_to_save": 10
+  },
+  "timestamp": "20261127_170754"
+}
