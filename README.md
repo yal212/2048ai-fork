@@ -6,6 +6,13 @@ An educational AI project that trains a Convolutional Neural Network (CNN) to pl
 
 This project implements an AI that learns to play 2048 through evolutionary computation. The AI uses a simple CNN to evaluate game states and a genetic algorithm to evolve better playing strategies over generations.
 
+### Fixed in this fork (branch `fix/score-config-and-experiments`)
+
+- **Scores were about 4.7× too high.** Checking which moves are legal ran the real merge code, which added every *possible* merge to the score. Over 1,000 seeded random games the old engine reported 5,265 on average; the true score was 1,137. Moves are now simulated by a pure `_slide()` that never changes the game (`tests/test_game_mechanics.py`).
+- **`--fitness-config` / `--reward-config` were ignored on the CPU multiprocessing path.** Workers are started with `spawn`, re-import `config.py`, and only saw the defaults. Fitness is now computed in the main process, and workers replay the chosen config files (`tests/test_worker_config.py`).
+- **Generation-level early stopping never fired** (its history list was never filled), and `--reward-type` did nothing (removed).
+- **New:** `--seed` for reproducible runs, `--mutation-strength`, `benchmark.py`, `plot_training.py`, and measured results in [EXPERIMENTS.md](EXPERIMENTS.md).
+
 ### Key Features
 
 - **Customizable Game Environment**: Play on any n×n grid size (default 4×4)
@@ -110,6 +117,19 @@ For students learning Python and AI, uv provides a more reliable and faster deve
 3. **Customize training:**
    ```bash
    uv run python train.py --generations 100 --population 50 --board-size 4
+   uv run python train.py --ga-config light.py --mutation-strength 0.02 --seed 0
+   ```
+   `--seed` makes a run reproducible (same seed → same metrics), with or without multiprocessing.
+
+4. **Measure a player on fixed, seeded games** (every policy gets the same tiles):
+   ```bash
+   uv run python benchmark.py --policy random corner greedy --games 1000
+   uv run python benchmark.py --policy model --model training_data/<experiment>/generation_0100_model.pkl
+   ```
+
+5. **Plot learning curves** (one to three runs):
+   ```bash
+   uv run python plot_training.py training_data/<experiment> --out curve.png
    ```
 
 ## ⚙️ Configuration
@@ -118,7 +138,8 @@ Edit `config.py` to customize:
 
 ### Game Settings
 - **Board Size**: Change `board_size` for different grid sizes (3×3, 5×5, etc.)
-- **Reward System**: Choose from 'score', 'combine', 'survival' reward types
+- **Reward System**: a reward function in `configs/reward/` (load with `--reward-config`). It is computed every move and saved with replays; the genetic algorithm itself selects on **fitness**, not on this reward
+- **Fitness**: a fitness function in `configs/fitness/` (load with `--fitness-config`)
 - **Max Moves**: Set maximum moves per game
 
 ### Genetic Algorithm Settings
@@ -309,7 +330,7 @@ uv pip freeze > requirements.txt
 ### Performance Tips
 - **GPU acceleration**: Install `uv add tensorflow-gpu` for faster training
 - **Parallel evaluation**: Modify code to evaluate models in parallel
-- **Early stopping**: Use provided early stopping to save time
+- **Early stopping**: generation-level early stopping is in `configs/training/` (`configs/training/ablation.py` turns it off for comparable runs)
 - **uv speed**: Use `uv run` for faster script execution
 - **Environment caching**: uv caches packages for faster reinstalls
 
