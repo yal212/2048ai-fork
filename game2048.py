@@ -40,6 +40,7 @@ class Game2048:
         # Initialize with two random tiles
         self._add_random_tile()
         self._add_random_tile()
+        self.max_tile = int(self.board.max())  # a new game can start with a 4
 
     def reset(self) -> np.ndarray:
         """
@@ -59,6 +60,7 @@ class Game2048:
         # Add two initial random tiles
         self._add_random_tile()
         self._add_random_tile()
+        self.max_tile = int(self.board.max())  # a new game can start with a 4
 
         return self.get_state()
 
@@ -106,6 +108,7 @@ class Game2048:
         # Add new random tile
         self._add_random_tile()
         self.move_count += 1
+        self.max_tile = int(self.board.max())
 
         # Transform board to canonical representation
         has_rotated = False
@@ -152,67 +155,77 @@ class Game2048:
         Returns:
             True if move was valid and changed the board
         """
-        # Store original board to check if move was valid
-        original_board = self.board.copy()
-
-        if direction == 0:  # Up
-            self.board = self._move_up(self.board)
-        elif direction == 1:  # Down
-            self.board = self._move_down(self.board)
-        elif direction == 2:  # Left
-            self.board = self._move_left(self.board)
-        elif direction == 3:  # Right
-            self.board = self._move_right(self.board)
-        else:
+        if direction not in (0, 1, 2, 3):
             return False
 
-        # Check if board changed (valid move)
-        return not np.array_equal(original_board, self.board)
+        new_board, score_gain, merges = self._slide(self.board, direction)
+        if np.array_equal(new_board, self.board):
+            return False  # Nothing moved: not a legal move, nothing is scored
 
-    def _move_left(self, board: np.ndarray) -> np.ndarray:
-        """Move and merge tiles to the left."""
+        # Only a real move changes the game's state
+        self.board = new_board
+        self.score += score_gain
+        self.total_tiles_combined += merges
+        return True
+
+    @staticmethod
+    def _slide_left(board: np.ndarray) -> Tuple[np.ndarray, int, int]:
+        """
+        Slide and merge every row to the left, without touching the game.
+
+        Returns:
+            (new_board, score_gain, merges): the board after the move, the points
+            the move earns (sum of the merged tiles), and how many merges happened.
+        """
         new_board = np.zeros_like(board)
+        score_gain = 0
+        merges = 0
 
-        for i in range(self.board_size):
+        for i in range(board.shape[0]):
             row = board[i]
             # Remove zeros
             non_zeros = row[row != 0]
-            if len(non_zeros) == 0:
-                continue
 
-            # Merge adjacent equal tiles
+            # Merge adjacent equal tiles; a merged tile cannot merge again this move
             merged = []
             j = 0
             while j < len(non_zeros):
                 if j < len(non_zeros) - 1 and non_zeros[j] == non_zeros[j + 1]:
-                    # Merge tiles
                     merged_value = non_zeros[j] * 2
                     merged.append(merged_value)
-                    self.score += merged_value
-                    self.max_tile = max(self.max_tile, merged_value)
-                    self.total_tiles_combined += 1
+                    score_gain += int(merged_value)
+                    merges += 1
                     j += 2  # Skip next tile
                 else:
                     merged.append(non_zeros[j])
                     j += 1
 
-            # Place merged tiles
-            for k, value in enumerate(merged):
-                new_board[i, k] = value
+            new_board[i, :len(merged)] = merged
 
-        return new_board
+        return new_board, score_gain, merges
 
-    def _move_right(self, board: np.ndarray) -> np.ndarray:
-        """Move and merge tiles to the right."""
-        return np.fliplr(self._move_left(np.fliplr(board)))
+    @staticmethod
+    def _slide(board: np.ndarray, direction: int) -> Tuple[np.ndarray, int, int]:
+        """
+        Simulate a move on `board` (0=up, 1=down, 2=left, 3=right).
 
-    def _move_up(self, board: np.ndarray) -> np.ndarray:
-        """Move and merge tiles up."""
-        return self._move_left(board.T).T
-
-    def _move_down(self, board: np.ndarray) -> np.ndarray:
-        """Move and merge tiles down."""
-        return self._move_right(board.T).T
+        This is a pure function: it never changes the game's score, max tile or
+        counters, so it is safe to use for "what if" questions such as
+        get_valid_moves() and _is_game_over(). Every direction is turned into a
+        left move by flipping or transposing the board, then turned back.
+        """
+        if direction == 2:  # Left
+            return Game2048._slide_left(board)
+        if direction == 3:  # Right = mirror, slide left, mirror back
+            new_board, gain, merges = Game2048._slide_left(np.fliplr(board))
+            return np.fliplr(new_board), gain, merges
+        if direction == 0:  # Up = transpose, slide left, transpose back
+            new_board, gain, merges = Game2048._slide_left(board.T)
+            return new_board.T, gain, merges
+        if direction == 1:  # Down = transpose, slide right, transpose back
+            new_board, gain, merges = Game2048._slide(board.T, 3)
+            return new_board.T, gain, merges
+        raise ValueError(f"Invalid direction: {direction}")
 
     def _add_random_tile(self):
         """Add a random tile (2 or 4) to an empty cell."""
@@ -260,47 +273,17 @@ class Game2048:
         return rotated, (k != 0), scores
 
     def _is_game_over(self) -> bool:
-        """Check if the game is over (no valid moves)."""
-        # Check if there are empty cells
+        """Check if the game is over: no empty cell and no move changes the board."""
         if np.any(self.board == 0):
             return False
-
-        # Check if any moves are possible
-        for direction in range(4):
-            test_board = self.board.copy()
-            if direction == 0:
-                test_board = self._move_up(test_board)
-            elif direction == 1:
-                test_board = self._move_down(test_board)
-            elif direction == 2:
-                test_board = self._move_left(test_board)
-            elif direction == 3:
-                test_board = self._move_right(test_board)
-
-            if not np.array_equal(self.board, test_board):
-                return False
-
-        return True
+        return not self.get_valid_moves()
 
     def get_valid_moves(self) -> List[int]:
         """Get list of valid moves (actions that change the board)."""
-        valid_moves = []
-
-        for direction in range(4):
-            test_board = self.board.copy()
-            if direction == 0:
-                test_board = self._move_up(test_board)
-            elif direction == 1:
-                test_board = self._move_down(test_board)
-            elif direction == 2:
-                test_board = self._move_left(test_board)
-            elif direction == 3:
-                test_board = self._move_right(test_board)
-
-            if not np.array_equal(self.board, test_board):
-                valid_moves.append(direction)
-
-        return valid_moves
+        return [
+            direction for direction in range(4)
+            if not np.array_equal(self._slide(self.board, direction)[0], self.board)
+        ]
 
     def render(self) -> str:
         """Render the current board state as a string."""
