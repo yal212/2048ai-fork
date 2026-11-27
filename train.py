@@ -116,7 +116,11 @@ class TrainingManager:
             'population_size': GA_CONFIG['population_size'],
             'generations': GA_CONFIG['generations'],
             'games_per_agent': GA_CONFIG['games_per_agent'],
-            'reward_type': GA_CONFIG.get('reward_type', 'score')
+            'mutation_rate': GA_CONFIG['mutation_rate'],
+            'mutation_strength': GA_CONFIG['mutation_strength'],
+            'seed': GA_CONFIG.get('seed'),
+            'reward_type': REWARD_CONFIG.get('reward_type', 'N/A'),
+            'fitness_type': FITNESS_CONFIG.get('fitness_type', 'N/A'),
         }
 
         # Get model info
@@ -362,8 +366,10 @@ def main():
     parser.add_argument('--games-per-agent', type=int, help='Games per agent for evaluation')
     parser.add_argument('--board-size', type=int, help='Board size (n×n)')
     parser.add_argument('--mutation-rate', type=float, help='Mutation rate')
-    parser.add_argument('--reward-type', type=str, choices=['score', 'combine', 'survival'],
-                       help='Reward function type')
+    parser.add_argument('--mutation-strength', type=float,
+                        help='Standard deviation of the Gaussian noise added to a mutated weight')
+    parser.add_argument('--seed', type=int,
+                        help='Random seed, for a reproducible run (Python, NumPy and TensorFlow)')
 
     # Multiprocessing arguments
     parser.add_argument('--workers', type=int,
@@ -417,10 +423,14 @@ def main():
         config_overrides.setdefault('ga_config', {})['games_per_agent'] = args.games_per_agent
     if args.board_size:
         config_overrides.setdefault('game_config', {})['board_size'] = args.board_size
-    if args.mutation_rate:
+    if args.mutation_rate is not None:
         config_overrides.setdefault('ga_config', {})['mutation_rate'] = args.mutation_rate
-    if args.reward_type:
-        config_overrides.setdefault('ga_config', {})['reward_type'] = args.reward_type
+    if args.mutation_strength is not None:
+        config_overrides.setdefault('ga_config', {})['mutation_strength'] = args.mutation_strength
+    if args.seed is not None:
+        config_overrides.setdefault('ga_config', {})['seed'] = args.seed
+        # Seeds Python's random, NumPy and TensorFlow (initial weights, GA choices)
+        tf.keras.utils.set_random_seed(args.seed)
 
     # Multiprocessing overrides
     if args.workers is not None or args.no_multiprocessing:

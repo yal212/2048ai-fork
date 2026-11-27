@@ -117,6 +117,12 @@ def evaluate_model_parallel(model_data: Dict, eval_config: Dict) -> Dict:
     # Import inside function to avoid pickling issues
     from cnn_model import CNN2048
 
+    # Reproducible runs: each (generation, model) task gets its own fixed seed,
+    # so results do not depend on which worker happens to pick up which task.
+    if eval_config.get('seed') is not None:
+        from tensorflow import keras
+        keras.utils.set_random_seed(eval_config['seed'])
+
     # Recreate model from weights
     model = CNN2048(
         input_shape=model_data['input_shape'],
@@ -162,6 +168,8 @@ class GeneticTrainer:
         self.best_fitness_history: List[float] = []
         self.avg_fitness_history: List[float] = []
         self.fitness_func = get_fitness_function()
+        self.seed = self.config.get('seed')  # None = not reproducible
+        self.last_results: List[Dict] = []  # metrics of the latest evaluation
 
         # Training statistics
         self.training_stats = {
@@ -246,6 +254,7 @@ class GeneticTrainer:
 
         # Extract fitness scores
         self.fitness_scores = [result['fitness'] for result in results]
+        self.last_results = results
 
         # Update training statistics
         self._update_training_stats(results)
@@ -291,6 +300,13 @@ class GeneticTrainer:
                 'early_stop_moves': self.config.get('early_stop_moves', 50)
             }
 
+            def task_config(index):
+                if self.seed is None:
+                    return eval_config
+                # Fixed seed per (run seed, generation, model index)
+                seed = (self.seed * 1_000_003 + self.generation * 10_007 + index) % (2 ** 31)
+                return {**eval_config, 'seed': seed}
+
             # Parallel evaluation
             results = [None] * len(self.population)
             # Each worker is a fresh interpreter ('spawn'): replay the chosen config
@@ -300,7 +316,7 @@ class GeneticTrainer:
                                      initializer=init_worker_config,
                                      initargs=(self.config_files, worker_overrides)) as executor:
                 future_to_index = {
-                    executor.submit(evaluate_model_parallel, model_data, eval_config):
+                    executor.submit(evaluate_model_parallel, model_data, task_config(i)):
                     i for i, model_data in enumerate(model_data_list)
                 }
 
@@ -472,6 +488,10 @@ class GeneticTrainer:
         # Calculate population diversity (standard deviation of fitness)
         self.training_stats['population_diversity'].append(np.std(fitness_scores))
 
+        # Per-generation history; train.py's early stopping reads best_fitness_history
+        self.best_fitness_history.append(max(fitness_scores))
+        self.avg_fitness_history.append(float(np.mean(fitness_scores)))
+
     def tournament_selection(self, tournament_size: int = None) -> CNN2048:
         """
         Select parent using tournament selection.
@@ -588,9 +608,9 @@ class GeneticTrainer:
         print(f"Average Fitness: {np.mean(self.fitness_scores):.2f}")
         print(f"Fitness Std Dev: {np.std(self.fitness_scores):.2f}")
 
-        # Get best model details
-        best_model = self.population[best_idx]
-        best_result = self.evaluate_fitness(best_model, 5)
+        # Best model details: the same games that produced its fitness above
+        # (replaying extra games here cost time and printed different numbers)
+        best_result = self.last_results[best_idx]
         print(f"Best Model - Score: {best_result['avg_score']:.1f}, "
               f"Max Tile: {best_result['max_tile']}, "
               f"Moves: {best_result['avg_moves']:.1f}")
